@@ -17,12 +17,8 @@ import { useAuth } from '@/providers/AuthProvider';
 import { normalizeMediaUrl } from '@/features/uploads/api/uploads.api';
 import { AppIcon } from '@/components/ui/Icon';
 import { UserAvatar } from '@/components/ui/UserAvatar';
-import {
-  CommentsBottomSheetModal,
-  insertOptimisticComment,
-  resolveOptimisticComment,
-  removeOptimisticComment,
-} from '@/features/feed/components/CommentsBottomSheetModal';
+import { CommentsBottomSheetModal } from '@/features/feed/components/CommentsBottomSheetModal';
+import { usePostComments } from '@/features/feed/hooks/usePostComments';
 import { PostActionMenuModal } from '@/features/feed/components/PostActionMenuModal';
 import { PostShareModal } from '@/features/feed/components/PostShareModal';
 import { EditPostModal } from '@/features/feed/components/EditPostModal';
@@ -192,9 +188,14 @@ export function GlobalPhotoViewerModal() {
   const [showUnsaveConfirm, setShowUnsaveConfirm] = useState(false);
 
   // Comments state
-  const [comments, setComments] = useState<PostComment[]>([]);
-  const [isLoadingComments, setIsLoadingComments] = useState(false);
-  const [commentText, setCommentText] = useState('');
+  const {
+    comments,
+    isLoadingComments,
+    commentText,
+    setCommentText,
+    loadComments,
+    submitComment,
+  } = usePostComments(currentPost?.id);
 
   // Interactive counts & reaction
   const [hasReacted, setHasReacted] = useState(false);
@@ -648,63 +649,22 @@ export function GlobalPhotoViewerModal() {
   };
 
   // Open comments
-  const handleOpenComments = async () => {
+  const handleOpenComments = () => {
     if (!currentPost) return;
     setShowComments(true);
-    setIsLoadingComments(true);
-    try {
-      const res = await feedApi.getComments(currentPost.id, 50);
-      const list = ((res as any)?.data ?? res) as PostComment[];
-      if (Array.isArray(list)) {
-        setComments(list);
-      }
-    } catch {
-      // ignore
-    } finally {
-      setIsLoadingComments(false);
-    }
+    loadComments(50);
   };
 
   // Add Comment
   const handleAddComment = async (parentId?: string | null, textToSend?: string) => {
     const trimmed = (textToSend ?? commentText).trim();
     if (!currentPost || !trimmed || !isAuthenticated) return;
-    const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    const optimistic: PostComment = {
-      id: tempId,
-      postId: currentPost.id,
-      parentId: parentId || null,
-      content: trimmed,
-      createdAt: new Date().toISOString(),
-      isPosting: true,
-      replies: [],
-      replyCount: 0,
-      author: {
-        id: user?.id || 'me',
-        name: user?.name || 'User',
-        username: user?.username || 'user',
-        avatar: user?.avatarUrl || null,
-      },
-    };
-
-    setCommentText('');
-    setComments((prev) => insertOptimisticComment(prev, optimistic));
-    const nextCount = commentCount + 1;
-    setCommentCount(nextCount);
-    updateCommentCount(currentPost.id, nextCount);
-
-    feedApi
-      .createComment(currentPost.id, trimmed, parentId)
-      .then((res) => {
-        const payload = (res as any)?.data ?? res;
-        setComments((prev) =>
-          resolveOptimisticComment(prev, tempId, payload?.comment)
-        );
-      })
-      .catch(() => {
-        setComments((prev) => removeOptimisticComment(prev, tempId));
-        setCommentCount((prev) => Math.max(0, prev - 1));
-      });
+    submitComment({
+      parentId,
+      textToSend: trimmed,
+      currentCount: commentCount,
+      onCountChange: setCommentCount,
+    });
   };
 
   const handleCopyLink = async () => {

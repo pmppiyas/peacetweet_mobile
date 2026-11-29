@@ -24,12 +24,8 @@ import { queryCache } from '@/lib/cache/queryCache';
 import { AppIcon } from '@/components/ui/Icon';
 import { UserAvatar } from '@/components/ui/UserAvatar';
 import { Skeleton } from '@/components/ui/Skeleton';
-import {
-  CommentsBottomSheetModal,
-  insertOptimisticComment,
-  resolveOptimisticComment,
-  removeOptimisticComment,
-} from '@/features/feed/components/CommentsBottomSheetModal';
+import { CommentsBottomSheetModal } from '@/features/feed/components/CommentsBottomSheetModal';
+import { usePostComments } from '@/features/feed/hooks/usePostComments';
 import { PostActionMenuModal } from '@/features/feed/components/PostActionMenuModal';
 import { PostShareModal } from '@/features/feed/components/PostShareModal';
 import { DuaPhotocardModal } from '@/features/feed/components/DuaPhotocardModal';
@@ -199,10 +195,21 @@ export default function PostPhotoViewerScreen() {
   const [controlsVisible, setControlsVisible] = useState(true);
 
   // Comments Bottom Sheet State
+  const resolvedCommentPostId =
+    post?.id && !post.id.startsWith('temp-') && !post.id.startsWith('photo-')
+      ? post.id
+      : postId && !postId.startsWith('temp-') && !postId.startsWith('photo-')
+        ? postId
+        : null;
   const [isCommentsOpen, setIsCommentsOpen] = useState(false);
-  const [comments, setComments] = useState<PostComment[]>([]);
-  const [isLoadingComments, setIsLoadingComments] = useState(false);
-  const [commentText, setCommentText] = useState('');
+  const {
+    comments,
+    isLoadingComments,
+    commentText,
+    setCommentText,
+    loadComments,
+    submitComment,
+  } = usePostComments(resolvedCommentPostId);
 
   // Animation values for 3 independent layers
   const translateY = useRef(new Animated.Value(0)).current;
@@ -406,23 +413,9 @@ export default function PostPhotoViewerScreen() {
   }, [loadPost]);
 
   // Load comments when comment button is pressed
-  const handleOpenComments = async () => {
+  const handleOpenComments = () => {
     setIsCommentsOpen(true);
-    const targetId = resolveRealPostId();
-    if (!targetId) return;
-
-    setIsLoadingComments(true);
-    try {
-      const res = await feedApi.getComments(targetId, 50);
-      const list = ((res as any)?.data ?? res) as PostComment[];
-      if (Array.isArray(list)) {
-        setComments(list);
-      }
-    } catch {
-      // ignore
-    } finally {
-      setIsLoadingComments(false);
-    }
+    loadComments(50);
   };
 
   // Toggle Like / Reaction
@@ -455,49 +448,14 @@ export default function PostPhotoViewerScreen() {
       router.push('/login');
       return;
     }
-    const targetId = resolveRealPostId();
-    if (!targetId) return;
+    if (!resolvedCommentPostId) return;
 
-    const tempId = `temp-comment-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    const optimisticComment: PostComment = {
-      id: tempId,
-      postId: targetId,
-      parentId: parentId || null,
-      content: trimmed,
-      createdAt: new Date().toISOString(),
-      isPosting: true,
-      replies: [],
-      replyCount: 0,
-      author: {
-        id: user?.id || 'me',
-        name: user?.name || 'User',
-        username: user?.username || 'user',
-        avatar: user?.avatarUrl || (user as any)?.avatar || null,
-      },
-    };
-
-    setCommentText('');
-    setComments((prev) => insertOptimisticComment(prev, optimisticComment));
-    const optimisticCount = commentCount + 1;
-    setCommentCount(optimisticCount);
-    updateCommentCount(targetId, optimisticCount);
-
-    feedApi
-      .createComment(targetId, trimmed, parentId)
-      .then((res) => {
-        const payload = (res as any)?.data ?? res;
-        setComments((prev) =>
-          resolveOptimisticComment(prev, tempId, payload?.comment)
-        );
-        if (typeof payload?.commentCount === 'number') {
-          setCommentCount((prev) => Math.max(prev, payload.commentCount));
-          updateCommentCount(targetId, payload.commentCount);
-        }
-      })
-      .catch(() => {
-        setComments((prev) => removeOptimisticComment(prev, tempId));
-        setCommentCount((prev) => Math.max(0, prev - 1));
-      });
+    submitComment({
+      parentId,
+      textToSend: trimmed,
+      currentCount: commentCount,
+      onCountChange: setCommentCount,
+    });
   };
 
   // Share post

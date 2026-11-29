@@ -13,6 +13,7 @@ export const CACHE_KEYS = {
   SAVED_ITEMS: 'saved:items',
   CHAT_CONVERSATIONS: 'chat:conversations',
   CHAT_MESSAGES: (conversationId: string) => `chat:messages:${conversationId}`,
+  POST_COMMENTS: (postId: string) => `post:comments:${postId}`,
   NOTIFICATIONS_LIST: 'notifications:list',
   SEARCH_HISTORY: 'search:history',
 } as const;

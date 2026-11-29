@@ -22,12 +22,8 @@ import { AppIcon } from '@/components/ui/Icon';
 import { UserAvatar } from '@/components/ui/UserAvatar';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Skeleton } from '@/components/ui/Skeleton';
-import {
-  CommentsBottomSheetModal,
-  insertOptimisticComment,
-  resolveOptimisticComment,
-  removeOptimisticComment,
-} from './CommentsBottomSheetModal';
+import { CommentsBottomSheetModal } from './CommentsBottomSheetModal';
+import { usePostComments } from '../hooks/usePostComments';
 import { PostActionMenuModal } from './PostActionMenuModal';
 import { PostShareModal } from './PostShareModal';
 import { DuaPhotocardModal } from './DuaPhotocardModal';
@@ -156,10 +152,14 @@ export function FeedPostCard({
   const [isTimePickerOpen, setIsTimePickerOpen] = useState(false);
   const [showDeletePostConfirm, setShowDeletePostConfirm] = useState(false);
   const [showUnsaveConfirm, setShowUnsaveConfirm] = useState(false);
-  const [comments, setComments] = useState<PostComment[]>([]);
-  const [isLoadingComments, setIsLoadingComments] = useState(false);
-  const [commentText, setCommentText] = useState('');
-  const [isSubmittingComment, setIsSubmittingComment] = useState(false);
+  const {
+    comments,
+    isLoadingComments,
+    commentText,
+    setCommentText,
+    loadComments,
+    submitComment,
+  } = usePostComments(post.id);
 
   useEffect(() => {
     setCurrentPost(post);
@@ -214,19 +214,9 @@ export function FeedPostCard({
   useEffect(() => {
     if (defaultShowComments && post.id && !post.id.startsWith('temp-')) {
       setShowComments(true);
-      setIsLoadingComments(true);
-      feedApi
-        .getComments(post.id, 30)
-        .then((res) => {
-          const list = ((res as any)?.data ?? res) as PostComment[];
-          if (Array.isArray(list)) {
-            setComments(list);
-          }
-        })
-        .catch(() => {})
-        .finally(() => setIsLoadingComments(false));
+      loadComments(30);
     }
-  }, [defaultShowComments, post.id]);
+  }, [defaultShowComments, loadComments, post.id]);
 
   const handleToggleReaction = () => {
     if (!isAuthenticated) {
@@ -274,21 +264,11 @@ export function FeedPostCard({
 
   const original = post.originalPost;
 
-  const handleToggleComments = async () => {
+  const handleToggleComments = () => {
     const next = !showComments;
     setShowComments(next);
     if (next) {
-      if (comments.length === 0) {
-        setIsLoadingComments(true);
-      }
-      try {
-        const res = await feedApi.getComments(post.id, 30);
-        const list = ((res as any)?.data ?? res) as PostComment[];
-        if (Array.isArray(list)) {
-          setComments(list);
-        }
-      } catch {}
-      setIsLoadingComments(false);
+      loadComments(30);
     }
   };
 
@@ -300,48 +280,12 @@ export function FeedPostCard({
       return;
     }
 
-    const tempId = `temp-comment-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    const optimisticComment: PostComment = {
-      id: tempId,
-      postId: post.id,
-      parentId: parentId || null,
-      content: trimmed,
-      createdAt: new Date().toISOString(),
-      isPosting: true,
-      replies: [],
-      replyCount: 0,
-      author: {
-        id: user?.id || 'me',
-        name: user?.name || 'User',
-        username: user?.username || 'user',
-        avatar: user?.avatarUrl || (user as any)?.avatar || null,
-      },
-    };
-
-    // Instant optimistic update: clear input & append comment/reply with 'Posting...' badge
-    setCommentText('');
-    setComments((prev) => insertOptimisticComment(prev, optimisticComment));
-    const optimisticCount = commentCount + 1;
-    setCommentCount(optimisticCount);
-    updateCommentCount(post.id, optimisticCount);
-
-    // Dispatch in background without blocking subsequent comments (identical to Messages)
-    feedApi
-      .createComment(post.id, trimmed, parentId)
-      .then((res) => {
-        const payload = (res as any)?.data ?? res;
-        setComments((prev) =>
-          resolveOptimisticComment(prev, tempId, payload?.comment)
-        );
-        if (typeof payload?.commentCount === 'number') {
-          setCommentCount((prev) => Math.max(prev, payload.commentCount));
-          updateCommentCount(post.id, payload.commentCount);
-        }
-      })
-      .catch(() => {
-        setComments((prev) => removeOptimisticComment(prev, tempId));
-        setCommentCount((prev) => Math.max(0, prev - 1));
-      });
+    submitComment({
+      parentId,
+      textToSend: trimmed,
+      currentCount: commentCount,
+      onCountChange: setCommentCount,
+    });
   };
 
   return (
@@ -508,7 +452,7 @@ export function FeedPostCard({
       </View>
 
       {/* 3. Action Bar with icons & counts, aligned to start */}
-      <View className="flex-row items-center justify-start gap-3 sm:gap-5 px-3 pt-0 pb-1 border-t border-[#f0f2f5] dark:border-[#2e2f30] select-none">
+      <View className="flex-row items-center justify-start gap-3 sm:gap-5 px-3 py-2 border-t border-[#f0f2f5] dark:border-[#2e2f30] select-none">
         {/* Reaction (Ameen / Like) */}
         <Pressable
           onPress={handleToggleReaction}

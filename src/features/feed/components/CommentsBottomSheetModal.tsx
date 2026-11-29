@@ -451,10 +451,10 @@ export function CommentsBottomSheetModal({
 
     onSubmitComment(parentId, textToSend);
 
-    if (!parentId) {
-      setTimeout(() => {
-        scrollViewRef.current?.scrollTo?.({ y: 0, animated: true });
-      }, 50);
+    if (!parentId && scrollOffsetY.current > 4) {
+      requestAnimationFrame(() => {
+        scrollViewRef.current?.scrollTo?.({ y: 0, animated: false });
+      });
     }
 
     if (hadKeyboardOpen) {
@@ -756,7 +756,7 @@ export function CommentsBottomSheetModal({
                 onScroll={handleScroll}
                 onScrollEndDrag={handleScrollEnd}
                 onMomentumScrollEnd={handleScrollEnd}>
-                {isLoadingComments ? (
+                {isLoadingComments && comments.length === 0 ? (
                   <View className="gap-4 py-2">
                     {[1, 2, 3, 4].map((i) => (
                       <View key={i} className="flex-row items-start gap-3">
