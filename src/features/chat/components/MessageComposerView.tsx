@@ -248,7 +248,7 @@ export function MessageComposerView({
                   });
                 }
               }}
-              className="w-full max-h-32 min-h-[40px] rounded-2xl bg-[#e6e9ef] dark:bg-[#3a3b3c] px-4 py-2.5 text-sm text-[#050505] dark:text-[#e4e6eb]"
+              className="w-full max-h-32 min-h-[40px] rounded-2xl bg-[#e6e9ef] dark:bg-[#3a3b3c] px-4 py-2.5 text-[15px] text-[#050505] dark:text-[#e4e6eb]"
             />
           </View>
 

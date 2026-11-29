@@ -1,8 +1,16 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, Pressable, Platform, Image } from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  View,
+  Text,
+  Pressable,
+  Platform,
+  StyleSheet,
+  BackHandler,
+  useWindowDimensions,
+} from 'react-native';
 import { useUi } from '@/providers/UiProvider';
 import { AppIcon } from '@/components/ui/Icon';
-import { normalizeMediaUrl } from '@/features/uploads/api/uploads.api';
+import { RootOverlayPortal } from '@/components/ui/RootOverlayPortal';
 import { ChatMessage, ChatUser } from '../types/chat.types';
 import { ChatAvatar } from './ChatAvatar';
 
@@ -67,35 +75,50 @@ export function MessageFeedItem({
   onStartEdit,
   onRequestDelete,
 }: MessageFeedItemProps) {
-  const { locale, theme, isUserOnline } = useUi();
+  const { locale, theme } = useUi();
   const isTemp = message.id.startsWith('temp');
-  const resolvedOtherUserId =
-    otherUser?.id ||
-    (message.receiverId && message.receiverId !== message.senderId
-      ? message.receiverId
-      : undefined);
-  const isOtherOnline = resolvedOtherUserId
-    ? isUserOnline(resolvedOtherUserId) || Boolean(otherUser?.isOnline)
-    : Boolean(otherUser?.isOnline);
-  const isDelivered =
-    !isTemp &&
-    Boolean(message.isDelivered || (isOtherOnline && !message.isRead));
+  const isDelivered = !isTemp && Boolean(message.isDelivered);
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [menuAnchor, setMenuAnchor] = useState<{
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  } | null>(null);
   const menuRef = useRef<any>(null);
+  const bubbleRef = useRef<any>(null);
+
+  const closeMenu = useCallback(() => {
+    setIsMenuOpen(false);
+  }, []);
+
+  const openMenu = useCallback(() => {
+    if (isMenuOpen) {
+      setIsMenuOpen(false);
+      return;
+    }
+    const targetNode = bubbleRef.current || menuRef.current;
+    if (targetNode?.measureInWindow) {
+      targetNode.measureInWindow(
+        (x: number, y: number, width: number, height: number) => {
+          setMenuAnchor({ x, y, width, height });
+          setIsMenuOpen(true);
+        }
+      );
+    } else {
+      setMenuAnchor(null);
+      setIsMenuOpen(true);
+    }
+  }, [isMenuOpen]);
 
   useEffect(() => {
-    if (Platform.OS !== 'web' || typeof document === 'undefined') return;
-    const handleClickOutside = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        setIsMenuOpen(false);
-      }
-    };
-    if (isMenuOpen) {
-      document.addEventListener('mousedown', handleClickOutside);
-    }
-    return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
-    };
+    if (Platform.OS !== 'android' || !isMenuOpen) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      setIsMenuOpen(false);
+      return true;
+    });
+    return () => sub.remove();
   }, [isMenuOpen]);
 
   const isDeleted =
@@ -118,13 +141,35 @@ export function MessageFeedItem({
     setIsMenuOpen(false);
   };
 
+  const menuWidth = 172;
+  const menuItemsCount = 1 + (onStartEdit ? 1 : 0) + (onRequestDelete ? 1 : 0);
+  const estimatedMenuHeight = menuItemsCount * 44 + 14;
+  const rawLeft = menuAnchor
+    ? isMe
+      ? menuAnchor.x + menuAnchor.width - menuWidth
+      : menuAnchor.x
+    : Math.max(16, (windowWidth || 360) - menuWidth - 16);
+  const menuLeft = Math.max(
+    12,
+    Math.min(rawLeft, (windowWidth || 360) - menuWidth - 12)
+  );
+  const rawTop = menuAnchor
+    ? menuAnchor.y - estimatedMenuHeight - 8 >= 72
+      ? menuAnchor.y - estimatedMenuHeight - 8
+      : menuAnchor.y + menuAnchor.height + 8
+    : Math.max(80, ((windowHeight || 700) - estimatedMenuHeight) / 2);
+  const menuTop = Math.max(
+    72,
+    Math.min(rawTop, (windowHeight || 700) - estimatedMenuHeight - 24)
+  );
+
   return (
-    <View className="space-y-2 mb-2">
+    <View className="space-y-2 mb-2.5">
       {/* Date Header Separator */}
       {showDateSeparator ? (
         <View className="items-center justify-center my-3">
           <View className="px-3 py-1 rounded-full bg-[#e4e6eb]/80 dark:bg-[#393a3b]/80">
-            <Text className="text-[11px] font-semibold text-[#65676b] dark:text-[#b0b3b8]">
+            <Text className="text-[12px] font-semibold text-[#65676b] dark:text-[#b0b3b8]">
               {formatMessageDateHeader(message.createdAt, locale)}
             </Text>
           </View>
@@ -157,28 +202,51 @@ export function MessageFeedItem({
             ref={menuRef}
             className="relative shrink-0 self-center z-30">
             <Pressable
-              onPress={() => setIsMenuOpen((prev) => !prev)}
+              onPress={openMenu}
               className="p-1.5 rounded-full active:bg-[#e4e6eb] dark:active:bg-[#3a3b3c]">
               <AppIcon
                 android="more_vert"
                 ios="ellipsis"
-                size={16}
+                size={17}
                 color="#65676b"
               />
             </Pressable>
+          </View>
+        ) : null}
 
-            {isMenuOpen ? (
-              <View className="absolute right-0 bottom-full mb-1.5 w-36 rounded-xl border border-[#e4e6eb] dark:border-[#393a3b] bg-white dark:bg-[#242526] shadow-xl py-1.5 z-50">
+        {isMenuOpen ? (
+          <RootOverlayPortal>
+            <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
+              <Pressable
+                onPress={closeMenu}
+                style={[
+                  StyleSheet.absoluteFill,
+                  { backgroundColor: 'rgba(0, 0, 0, 0.14)' },
+                ]}
+              />
+              <View
+                style={{
+                  position: 'absolute',
+                  top: menuTop,
+                  left: menuLeft,
+                  width: menuWidth,
+                  elevation: 12,
+                  shadowColor: '#000',
+                  shadowOffset: { width: 0, height: 6 },
+                  shadowOpacity: 0.18,
+                  shadowRadius: 14,
+                }}
+                className="rounded-2xl border border-[#e4e6eb] dark:border-[#393a3b] bg-white dark:bg-[#242526] py-1.5 overflow-hidden">
                 <Pressable
                   onPress={handleCopy}
-                  className="w-full flex-row items-center gap-2.5 px-3 py-2 active:bg-[#e6e9ef] dark:active:bg-[#3a3b3c]">
+                  className="w-full flex-row items-center gap-3 px-3.5 py-2.5 active:bg-[#e6e9ef] dark:active:bg-[#3a3b3c]">
                   <AppIcon
                     android="content_copy"
                     ios="doc.on.doc"
-                    size={14}
+                    size={17}
                     color={theme === 'dark' ? '#e4e6eb' : '#050505'}
                   />
-                  <Text className="text-xs text-[#050505] dark:text-[#e4e6eb]">
+                  <Text className="text-[14px] font-medium text-[#050505] dark:text-[#e4e6eb]">
                     {locale === 'bn' ? 'কপি করুন' : 'Copy'}
                   </Text>
                 </Pressable>
@@ -186,17 +254,17 @@ export function MessageFeedItem({
                 {onStartEdit ? (
                   <Pressable
                     onPress={() => {
-                      setIsMenuOpen(false);
+                      closeMenu();
                       onStartEdit(message);
                     }}
-                    className="w-full flex-row items-center gap-2.5 px-3 py-2 active:bg-[#e6e9ef] dark:active:bg-[#3a3b3c]">
+                    className="w-full flex-row items-center gap-3 px-3.5 py-2.5 active:bg-[#e6e9ef] dark:active:bg-[#3a3b3c]">
                     <AppIcon
                       android="edit"
                       ios="pencil"
-                      size={14}
+                      size={17}
                       color={theme === 'dark' ? '#e4e6eb' : '#050505'}
                     />
-                    <Text className="text-xs text-[#050505] dark:text-[#e4e6eb]">
+                    <Text className="text-[14px] font-medium text-[#050505] dark:text-[#e4e6eb]">
                       {locale === 'bn' ? 'এডিট করুন' : 'Edit'}
                     </Text>
                   </Pressable>
@@ -205,38 +273,39 @@ export function MessageFeedItem({
                 {onRequestDelete ? (
                   <Pressable
                     onPress={() => {
-                      setIsMenuOpen(false);
+                      closeMenu();
                       onRequestDelete(message);
                     }}
-                    className="w-full flex-row items-center gap-2.5 px-3 py-2 active:bg-red-50 dark:active:bg-red-950/30">
+                    className="w-full flex-row items-center gap-3 px-3.5 py-2.5 active:bg-red-50 dark:active:bg-red-950/30">
                     <AppIcon
                       android="delete"
                       ios="trash"
-                      size={14}
+                      size={17}
                       color="#dc2626"
                     />
-                    <Text className="text-xs text-red-600 dark:text-red-400">
+                    <Text className="text-[14px] font-medium text-red-600 dark:text-red-400">
                       {locale === 'bn' ? 'মুছে ফেলুন' : 'Delete'}
                     </Text>
                   </Pressable>
                 ) : null}
               </View>
-            ) : null}
-          </View>
+            </View>
+          </RootOverlayPortal>
         ) : null}
 
         {/* Message Bubble & Status Container */}
         <View
+          ref={bubbleRef}
           className={`max-w-[78%] sm:max-w-[70%] flex-col ${
             isMe ? 'items-end' : 'items-start'
           }`}>
           <Pressable
             onLongPress={() => {
               if (isMe && !isDeleted && !isTemp) {
-                setIsMenuOpen((prev) => !prev);
+                openMenu();
               }
             }}
-            className={`px-3.5 py-2 relative ${
+            className={`px-4 py-2.5 relative ${
               isDeleted
                 ? 'opacity-60 bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl'
                 : isMe
@@ -248,10 +317,10 @@ export function MessageFeedItem({
                 <AppIcon
                   android="block"
                   ios="nosign"
-                  size={14}
+                  size={15}
                   color="#9ca3af"
                 />
-                <Text className="text-xs italic text-gray-500">
+                <Text className="text-[13.5px] italic text-gray-500">
                   {locale === 'bn'
                     ? 'মেসেজটি মুছে ফেলা হয়েছে'
                     : 'This message was deleted'}
@@ -259,7 +328,7 @@ export function MessageFeedItem({
               </View>
             ) : (
               <Text
-                className={`text-sm leading-relaxed ${
+                className={`text-[15.5px] leading-[22px] ${
                   isMe ? 'text-white' : 'text-[#050505] dark:text-[#e4e6eb]'
                 }`}>
                 {message.text}
@@ -270,7 +339,7 @@ export function MessageFeedItem({
             <View className="flex-row items-center justify-end gap-1 mt-1">
               {message.isEdited && !isDeleted ? (
                 <Text
-                  className={`text-[10px] italic ${
+                  className={`text-[11px] italic ${
                     isMe
                       ? 'text-white/80'
                       : 'text-[#65676b] dark:text-[#b0b3b8]'
@@ -280,7 +349,7 @@ export function MessageFeedItem({
               ) : null}
 
               <Text
-                className={`text-[10px] ${
+                className={`text-[11px] ${
                   isMe
                     ? 'text-white/80'
                     : 'text-[#65676b] dark:text-[#b0b3b8]'
@@ -311,76 +380,17 @@ export function MessageFeedItem({
                   size={12}
                   color={
                     isTemp
-                      ? 'rgba(255,255,255,0.6)'
+                      ? 'rgba(255,255,255,0.65)'
                       : message.isRead
-                      ? '#ffffff'
+                      ? '#7dd3fc'
                       : isDelivered
-                      ? 'rgba(255,255,255,0.9)'
-                      : 'rgba(255,255,255,0.7)'
+                      ? 'rgba(255,255,255,0.92)'
+                      : 'rgba(255,255,255,0.75)'
                   }
                 />
               ) : null}
             </View>
           </Pressable>
-
-          {/* Read / Delivered / Sent / Sending status below bubble for the last message from me */}
-          {isMe && !isDeleted && isLastFromMe ? (
-            <View className="flex-row items-center justify-end gap-1 mt-1 pr-1">
-              {isTemp ? (
-                <View className="flex-row items-center gap-1">
-                  <AppIcon
-                    android="schedule"
-                    ios="clock"
-                    size={11}
-                    color="#65676b"
-                  />
-                  <Text className="text-[10px] text-[#65676b] dark:text-[#b0b3b8]">
-                    {locale === 'bn' ? 'পাঠানো হচ্ছে...' : 'Sending...'}
-                  </Text>
-                </View>
-              ) : message.isRead ? (
-                <View className="flex-row items-center gap-1">
-                  <Text className="text-[11px] font-semibold text-primary-600 dark:text-primary-400">
-                    {locale === 'bn' ? 'দেখা হয়েছে' : 'Seen'}
-                  </Text>
-                  {otherUser?.avatarUrl ? (
-                    <Image
-                      source={{
-                        uri:
-                          normalizeMediaUrl(otherUser.avatarUrl) ||
-                          otherUser.avatarUrl,
-                      }}
-                      style={{ width: 14, height: 14, borderRadius: 7 }}
-                    />
-                  ) : null}
-                </View>
-              ) : isDelivered ? (
-                <View className="flex-row items-center gap-1">
-                  <AppIcon
-                    android="done_all"
-                    ios="checkmark.circle"
-                    size={11}
-                    color="#65676b"
-                  />
-                  <Text className="text-[10px] text-[#65676b] dark:text-[#b0b3b8]">
-                    {locale === 'bn' ? 'পৌঁছেছে' : 'Delivered'}
-                  </Text>
-                </View>
-              ) : (
-                <View className="flex-row items-center gap-1">
-                  <AppIcon
-                    android="check"
-                    ios="checkmark"
-                    size={11}
-                    color="#65676b"
-                  />
-                  <Text className="text-[10px] text-[#65676b] dark:text-[#b0b3b8]">
-                    {locale === 'bn' ? 'পাঠানো হয়েছে' : 'Sent'}
-                  </Text>
-                </View>
-              )}
-            </View>
-          ) : null}
         </View>
       </View>
     </View>

@@ -1,3 +1,4 @@
+import { AppState, Platform } from 'react-native';
 import { io, Socket } from 'socket.io-client';
 import { resolvePrimaryApiUrl } from '@/config/api';
 import { tokenStorage } from '@/lib/storage/secureStorage';
@@ -36,7 +37,10 @@ export function initAppSocket(): Socket | null {
 
   // Reuse existing active socket if token has not changed
   if (socket && currentSocketToken === token) {
-    if (socket.disconnected) {
+    if (
+      socket.disconnected &&
+      (Platform.OS === 'web' || AppState.currentState !== 'background')
+    ) {
       socket.connect();
     }
     return socket;
@@ -86,10 +90,21 @@ export function initAppSocket(): Socket | null {
 }
 
 export function getAppSocket(): Socket | null {
-  if (socket && socket.disconnected && tokenStorage.getAccessToken()) {
+  if (
+    socket &&
+    socket.disconnected &&
+    tokenStorage.getAccessToken() &&
+    (Platform.OS === 'web' || AppState.currentState !== 'background')
+  ) {
     socket.connect();
   }
   return socket;
+}
+
+export function pauseAppSocket(): void {
+  if (socket?.connected) {
+    socket.disconnect();
+  }
 }
 
 export function disconnectAppSocket(): void {

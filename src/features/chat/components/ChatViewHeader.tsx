@@ -26,7 +26,7 @@ export function ChatViewHeader({
   const user = getOtherUserFromConversation(conversation);
   const displayName =
     user?.name || (locale === 'bn' ? 'ব্যবহারকারী' : 'User');
-  const isOnline = isUserOnline(user?.id) || Boolean(user?.isOnline);
+  const isOnline = isUserOnline(user?.id);
 
   return (
     <View className="h-[60px] px-3.5 sm:px-5 border-b border-[#e4e6eb] dark:border-[#393a3b] bg-white dark:bg-[#242526] flex-row items-center justify-between gap-3 shrink-0 z-10">
@@ -60,7 +60,7 @@ export function ChatViewHeader({
           <View className="flex-1 min-w-0">
             <Text
               numberOfLines={1}
-              className="text-sm sm:text-base font-bold text-[#050505] dark:text-white">
+              className="text-[16px] sm:text-base font-bold text-[#050505] dark:text-white">
               {displayName}
             </Text>
             <View className="flex-row items-center gap-1 mt-0.5">
@@ -69,14 +69,14 @@ export function ChatViewHeader({
                   <View className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
                   <Text
                     numberOfLines={1}
-                    className="text-xs font-medium text-emerald-500 leading-tight">
+                    className="text-[12.5px] font-medium text-emerald-500 leading-tight">
                     {locale === 'bn' ? 'সক্রিয় আছেন' : 'Active now'}
                   </Text>
                 </>
               ) : (
                 <Text
                   numberOfLines={1}
-                  className="text-xs text-[#65676b] dark:text-[#b0b3b8] leading-tight">
+                  className="text-[12.5px] text-[#65676b] dark:text-[#b0b3b8] leading-tight">
                   {locale === 'bn' ? 'অফলাইন' : 'Offline'}
                 </Text>
               )}

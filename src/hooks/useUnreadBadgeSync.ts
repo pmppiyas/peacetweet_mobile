@@ -1,10 +1,10 @@
 import { useEffect, useRef, useCallback } from 'react';
-import { AppState, type AppStateStatus } from 'react-native';
+import { AppState, Platform, type AppStateStatus } from 'react-native';
 import { useAuth } from '@/providers/AuthProvider';
 import { useUi } from '@/providers/UiProvider';
 import { notificationsApi } from '@/features/notifications/api/notifications.api';
 import { chatApi } from '@/features/chat/api/chat.api';
-import { initAppSocket, getAppSocket } from '@/lib/socket/socket';
+import { initAppSocket, getAppSocket, pauseAppSocket } from '@/lib/socket/socket';
 import { queryCache, CACHE_KEYS } from '@/lib/cache/queryCache';
 import { sessionStorage } from '@/lib/storage/secureStorage';
 
@@ -83,7 +83,7 @@ export function useUnreadBadgeSync() {
       fetchMessagesUnread();
     }, 12000);
 
-    // 3. AppState change listener (refresh instantly when user resumes app)
+    // 3. AppState change listener (disconnect immediately when backgrounded on mobile; refresh & reconnect on resume)
     const appStateSub = AppState.addEventListener(
       'change',
       (state: AppStateStatus) => {
@@ -98,6 +98,8 @@ export function useUnreadBadgeSync() {
               s.emit('users:get_online');
             }
           }
+        } else if (state === 'background' && Platform.OS !== 'web') {
+          pauseAppSocket();
         }
       }
     );

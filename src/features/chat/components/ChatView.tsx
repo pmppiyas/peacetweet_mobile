@@ -62,27 +62,33 @@ export function ChatView({
   const setMessages = useCallback(
     (updater: ChatMessage[] | ((prev: ChatMessage[]) => ChatMessage[])) => {
       setMessagesState((prev) => {
+        const prevDeliveredIds = new Set(
+          prev.filter((m) => m.isDelivered).map((m) => m.id)
+        );
         let next: ChatMessage[];
         if (typeof updater === 'function') {
           next = updater(prev);
         } else {
+          const mergedServer = updater.map((m) =>
+            prevDeliveredIds.has(m.id) ? { ...m, isDelivered: true } : m
+          );
           // Never wipe out pending in-flight messages (id starts with temp_) when background fetch arrives
           const pending = prev.filter((m) => m.id.startsWith('temp_'));
           if (pending.length === 0) {
-            next = updater;
+            next = mergedServer;
           } else {
-            const serverIds = new Set(updater.map((m) => m.id));
+            const serverIds = new Set(mergedServer.map((m) => m.id));
             const stillPending = pending.filter(
               (p) =>
                 !serverIds.has(p.id) &&
-                !updater.some(
+                !mergedServer.some(
                   (s) =>
                     s.senderId === p.senderId &&
                     s.text === p.text &&
                     Math.abs(new Date(s.createdAt).getTime() - new Date(p.createdAt).getTime()) < 60000
                 )
             );
-            next = [...updater, ...stillPending];
+            next = [...mergedServer, ...stillPending];
           }
         }
         queryCache.set(cacheKey, next);

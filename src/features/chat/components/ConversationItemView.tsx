@@ -99,8 +99,7 @@ export const ConversationItemView = React.memo(
     const hasUnread = unreadCount > 0;
     const displayName =
       participant?.name || (locale === 'bn' ? 'ইউজার' : 'User');
-    const isOnline =
-      isUserOnline(participant?.id) || Boolean(participant?.isOnline);
+    const isOnline = isUserOnline(participant?.id);
 
     const [localSelected, setLocalSelected] = useState(isSelected);
     useEffect(() => {
