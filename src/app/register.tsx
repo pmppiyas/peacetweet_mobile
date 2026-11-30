@@ -22,7 +22,23 @@ import {
   UploadableImage,
 } from '@/features/uploads/api/uploads.api';
 import { PRESET_AVATARS } from '@/constants/presetAvatars';
+import {
+  LocationSelector,
+  LocationValue,
+} from '@/components/ui/LocationSelector';
 import { BloodGroup } from '@/types/user.types';
+
+const EMPTY_LOCATION: LocationValue = {
+  country: 'Bangladesh',
+  countryCode: 'BD',
+  state: '',
+  city: '',
+  location: '',
+  divisionId: undefined,
+  districtId: undefined,
+  upazilaId: undefined,
+  detailedAddress: '',
+};
 
 const BLOOD_GROUPS: { value: BloodGroup; label: string }[] = [
   { value: 'A_POSITIVE', label: 'A+' },
@@ -71,10 +87,9 @@ export default function RegisterScreen() {
     useState<string>('avatar.jpg');
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
 
-  // Step 4: Location
-  const [country, setCountry] = useState('Bangladesh');
-  const [stateName, setStateName] = useState('');
-  const [city, setCity] = useState('');
+  // Step 4: Lives at (Location)
+  const [locationValue, setLocationValue] =
+    useState<LocationValue>(EMPTY_LOCATION);
 
   // Step 5: Blood Group
   const [bloodGroup, setBloodGroup] = useState<BloodGroup | undefined>(
@@ -341,9 +356,11 @@ export default function RegisterScreen() {
     if (isSubmitting) return;
     setErrorMessage('');
 
-    const formattedLocation = [city.trim(), stateName.trim(), country.trim()]
-      .filter(Boolean)
-      .join(', ');
+    const hasLocation = Boolean(
+      locationValue.location?.trim() ||
+        locationValue.state?.trim() ||
+        locationValue.city?.trim()
+    );
 
     try {
       let finalAvatarUrl: string | undefined = undefined;
@@ -365,11 +382,11 @@ export default function RegisterScreen() {
         email: email.trim().toLowerCase(),
         password,
         avatarUrl: finalAvatarUrl,
-        country: formattedLocation ? country.trim() : undefined,
-        countryCode: formattedLocation ? 'BD' : undefined,
-        state: stateName.trim() || undefined,
-        city: city.trim() || undefined,
-        location: formattedLocation || undefined,
+        country: hasLocation ? locationValue.country || 'Bangladesh' : undefined,
+        countryCode: hasLocation ? locationValue.countryCode || 'BD' : undefined,
+        state: locationValue.state?.trim() || undefined,
+        city: locationValue.city?.trim() || undefined,
+        location: locationValue.location?.trim() || undefined,
         bloodGroup: includeBloodGroup ? bloodGroup : undefined,
         invitedBy: invitedBy.trim().replace(/^@+/, '') || undefined,
       });
@@ -407,13 +424,15 @@ export default function RegisterScreen() {
     >
       <ScrollView
         showsVerticalScrollIndicator={false}
+        bounces={false}
+        overScrollMode="never"
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ flexGrow: 1, justifyContent: 'center' }}
         className="flex-1"
       >
-        <View className="w-full max-w-[420px] mx-auto px-6 py-8 justify-center">
+        <View className="w-full max-w-[420px] mx-auto px-6 py-5 justify-center">
           {/* Top Bar with Back Button & Step Badge */}
-          <View className="flex-row items-center justify-between mb-6">
+          <View className="flex-row items-center justify-between mb-5">
             <Pressable
               onPress={() => {
                 if (step > 1) {
@@ -447,7 +466,7 @@ export default function RegisterScreen() {
           </View>
 
           {/* Welcoming Hero & Brand Section */}
-          <View className="mb-6">
+          <View className="mb-5">
             <Pressable onPress={() => router.push('/')} className="mb-2 self-start">
               <Text className="text-[34px] font-black tracking-tight text-[#0866FF] dark:text-[#36a4fa]">
                 PeaceTweet
@@ -462,7 +481,7 @@ export default function RegisterScreen() {
               {step === 3 &&
                 (locale === 'bn' ? 'প্রোফাইল ছবি' : 'Profile Photo')}
               {step === 4 &&
-                (locale === 'bn' ? 'আপনার লোকেশন' : 'Your Location')}
+                (locale === 'bn' ? 'বাসস্থান' : 'Lives at')}
               {step === 5 &&
                 (locale === 'bn' ? 'রক্তের গ্রুপ' : 'Blood Group')}
             </Text>
@@ -481,8 +500,8 @@ export default function RegisterScreen() {
                   : 'Upload from device or choose a peaceful avatar below.')}
               {step === 4 &&
                 (locale === 'bn'
-                  ? 'আপনার এলাকা নির্বাচন করুন (ঐচ্ছিক, চাইলে স্কিপ করতে পারেন)।'
-                  : 'Select your country and area (optional, can skip).')}
+                  ? 'আপনি কোথায় থাকেন তা নির্বাচন করুন (ঐচ্ছিক, চাইলে স্কিপ করতে পারেন)।'
+                  : 'Select where you live (optional, can skip).')}
               {step === 5 &&
                 (locale === 'bn'
                   ? 'জরুরি রক্তদানের সুবিধার্থে রক্তের গ্রুপ দিন (ঐচ্ছিক)।'
@@ -491,7 +510,7 @@ export default function RegisterScreen() {
           </View>
 
           {/* 5-Segment Progress Bar */}
-          <View className="flex-row gap-1.5 mb-6">
+          <View className="flex-row gap-1.5 mb-5">
             {[1, 2, 3, 4, 5].map((s) => (
               <View
                 key={s}
@@ -506,7 +525,7 @@ export default function RegisterScreen() {
 
           {/* Error Message Pill */}
           {errorMessage !== '' && (
-            <View className="mb-5 rounded-2xl bg-rose-50 dark:bg-rose-950/40 p-3.5 flex-row items-center gap-2.5">
+            <View className="mb-4 rounded-2xl bg-rose-50 dark:bg-rose-950/40 p-3.5 flex-row items-center gap-2.5">
               <AppIcon android="error" size={18} color="#e11d48" />
               <Text className="flex-1 text-[12.5px] leading-snug text-rose-700 dark:text-rose-300 font-medium">
                 {errorMessage}
@@ -516,7 +535,7 @@ export default function RegisterScreen() {
 
           {/* STEP 1: Name & Email */}
           {step === 1 && (
-            <View className="space-y-4 gap-4">
+            <View className="gap-4">
               {/* Full Name */}
               <View>
                 <Text className="text-[12.5px] font-bold text-[#65676b] dark:text-[#b0b3b8] mb-1.5 ml-1">
@@ -627,60 +646,62 @@ export default function RegisterScreen() {
                 </View>
               </View>
 
-              {/* Continue Button */}
-              <Pressable
-                onPress={handleProceedFromStep1}
-                className="h-12 rounded-2xl bg-[#0866FF] active:bg-[#0756d6] items-center justify-center flex-row gap-2 mt-2 shadow-sm shadow-[#0866FF]/20"
-              >
-                <Text className="text-[15px] font-bold text-white">
-                  {locale === 'bn' ? 'পরবর্তী ধাপে যান' : 'Continue'}
-                </Text>
-                <AppIcon
-                  android="arrow_forward"
-                  ios="arrow.right"
-                  size={18}
-                  color="#ffffff"
-                />
-              </Pressable>
+              <View className="gap-3 mt-1">
+                {/* Continue Button */}
+                <Pressable
+                  onPress={handleProceedFromStep1}
+                  className="h-12 rounded-2xl bg-[#0866FF] active:bg-[#0756d6] items-center justify-center flex-row gap-2 shadow-sm shadow-[#0866FF]/20"
+                >
+                  <Text className="text-[15px] font-bold text-white">
+                    {locale === 'bn' ? 'পরবর্তী ধাপে যান' : 'Continue'}
+                  </Text>
+                  <AppIcon
+                    android="arrow_forward"
+                    ios="arrow.right"
+                    size={18}
+                    color="#ffffff"
+                  />
+                </Pressable>
 
-              {/* Divider */}
-              <View className="flex-row items-center gap-3 my-2">
-                <View className="flex-1 h-[1px] bg-[#e4e6eb] dark:bg-[#2e2f30]" />
-                <Text className="text-[12px] font-medium text-[#8a8d91] dark:text-[#73767a]">
-                  {locale === 'bn' ? 'অথবা' : 'or'}
-                </Text>
-                <View className="flex-1 h-[1px] bg-[#e4e6eb] dark:bg-[#2e2f30]" />
+                {/* Divider */}
+                <View className="flex-row items-center gap-3 my-0">
+                  <View className="flex-1 h-[1px] bg-[#e4e6eb] dark:bg-[#2e2f30]" />
+                  <Text className="text-[12px] font-medium text-[#8a8d91] dark:text-[#73767a]">
+                    {locale === 'bn' ? 'অথবা' : 'or'}
+                  </Text>
+                  <View className="flex-1 h-[1px] bg-[#e4e6eb] dark:bg-[#2e2f30]" />
+                </View>
+
+                {/* Continue with Google Button */}
+                <Pressable
+                  onPress={handleGoogleSignIn}
+                  disabled={isRegistering || isGoogleLoading}
+                  className={`h-12 rounded-2xl bg-[#f0f2f5] dark:bg-[#242526] items-center justify-center flex-row gap-2.5 active:bg-[#e4e6eb] dark:active:bg-[#3a3b3c] ${
+                    isRegistering || isGoogleLoading ? 'opacity-60' : ''
+                  }`}
+                >
+                  {isGoogleLoading ? (
+                    <ActivityIndicator size="small" color="#4285F4" />
+                  ) : (
+                    <GoogleIcon size={18} />
+                  )}
+                  <Text className="text-[14px] font-bold text-[#1e2329] dark:text-[#e4e6eb]">
+                    {isGoogleLoading
+                      ? locale === 'bn'
+                        ? 'সংযুক্ত হচ্ছে...'
+                        : 'Connecting...'
+                      : locale === 'bn'
+                        ? 'গুগল দিয়ে সাইন আপ'
+                        : 'Continue with Google'}
+                  </Text>
+                </Pressable>
               </View>
-
-              {/* Continue with Google Button */}
-              <Pressable
-                onPress={handleGoogleSignIn}
-                disabled={isRegistering || isGoogleLoading}
-                className={`h-12 rounded-2xl bg-[#f0f2f5] dark:bg-[#242526] items-center justify-center flex-row gap-2.5 active:bg-[#e4e6eb] dark:active:bg-[#3a3b3c] ${
-                  isRegistering || isGoogleLoading ? 'opacity-60' : ''
-                }`}
-              >
-                {isGoogleLoading ? (
-                  <ActivityIndicator size="small" color="#4285F4" />
-                ) : (
-                  <GoogleIcon size={18} />
-                )}
-                <Text className="text-[14px] font-bold text-[#1e2329] dark:text-[#e4e6eb]">
-                  {isGoogleLoading
-                    ? locale === 'bn'
-                      ? 'সংযুক্ত হচ্ছে...'
-                      : 'Connecting...'
-                    : locale === 'bn'
-                      ? 'গুগল দিয়ে সাইন আপ'
-                      : 'Continue with Google'}
-                </Text>
-              </Pressable>
             </View>
           )}
 
           {/* STEP 2: Password & Confirm Password */}
           {step === 2 && (
-            <View className="space-y-4 gap-4">
+            <View className="gap-4">
               {/* Password */}
               <View>
                 <Text className="text-[12.5px] font-bold text-[#65676b] dark:text-[#b0b3b8] mb-1.5 ml-1">
@@ -799,7 +820,7 @@ export default function RegisterScreen() {
 
           {/* STEP 3: Profile Photo */}
           {step === 3 && (
-            <View className="space-y-4 gap-4">
+            <View className="gap-4">
               {/* Tappable Device Photo Uploader & Live Preview Circle */}
               <View className="items-center justify-center py-2">
                 <View className="relative">
@@ -954,126 +975,20 @@ export default function RegisterScreen() {
             </View>
           )}
 
-          {/* STEP 4: Location */}
+          {/* STEP 4: Lives at */}
           {step === 4 && (
-            <View className="space-y-4 gap-4">
-              {/* Country */}
-              <View>
-                <Text className="text-[12.5px] font-bold text-[#65676b] dark:text-[#b0b3b8] mb-1.5 ml-1">
-                  {locale === 'bn' ? 'দেশ (Country)' : 'Country'}
-                </Text>
-                <View
-                  className={`h-12 rounded-2xl px-4 flex-row items-center gap-3 transition-all ${
-                    focusedField === 'country'
-                      ? 'bg-[#edf5ff] dark:bg-[#1a2744]'
-                      : 'bg-[#f0f2f5] dark:bg-[#242526]'
-                  }`}
-                >
-                  <AppIcon
-                    android="public"
-                    size={19}
-                    color={focusedField === 'country' ? '#0866FF' : '#8a8d91'}
-                  />
-                  <TextInput
-                    value={country}
-                    onChangeText={setCountry}
-                    onFocus={() => setFocusedField('country')}
-                    onBlur={() =>
-                      setFocusedField((prev) =>
-                        prev === 'country' ? null : prev
-                      )
-                    }
-                    placeholder="Bangladesh"
-                    placeholderTextColor={isDark ? '#73767a' : '#8a8d91'}
-                    className="flex-1 text-[14.5px] text-[#1e2329] dark:text-[#e4e6eb] py-0"
-                  />
-                </View>
-              </View>
-
-              {/* State / Division */}
-              <View>
-                <Text className="text-[12.5px] font-bold text-[#65676b] dark:text-[#b0b3b8] mb-1.5 ml-1">
-                  {locale === 'bn'
-                    ? 'বিভাগ / রাজ্য (Division/State)'
-                    : 'State / Division'}
-                </Text>
-                <View
-                  className={`h-12 rounded-2xl px-4 flex-row items-center gap-3 transition-all ${
-                    focusedField === 'stateName'
-                      ? 'bg-[#edf5ff] dark:bg-[#1a2744]'
-                      : 'bg-[#f0f2f5] dark:bg-[#242526]'
-                  }`}
-                >
-                  <AppIcon
-                    android="location_city"
-                    size={19}
-                    color={
-                      focusedField === 'stateName' ? '#0866FF' : '#8a8d91'
-                    }
-                  />
-                  <TextInput
-                    value={stateName}
-                    onChangeText={setStateName}
-                    onFocus={() => setFocusedField('stateName')}
-                    onBlur={() =>
-                      setFocusedField((prev) =>
-                        prev === 'stateName' ? null : prev
-                      )
-                    }
-                    placeholder={locale === 'bn' ? 'যেমন: Dhaka' : 'e.g. Dhaka'}
-                    placeholderTextColor={isDark ? '#73767a' : '#8a8d91'}
-                    className="flex-1 text-[14.5px] text-[#1e2329] dark:text-[#e4e6eb] py-0"
-                  />
-                </View>
-              </View>
-
-              {/* City / District */}
-              <View>
-                <Text className="text-[12.5px] font-bold text-[#65676b] dark:text-[#b0b3b8] mb-1.5 ml-1">
-                  {locale === 'bn'
-                    ? 'জেলা / শহর (District/City)'
-                    : 'City / District'}
-                </Text>
-                <View
-                  className={`h-12 rounded-2xl px-4 flex-row items-center gap-3 transition-all ${
-                    focusedField === 'city'
-                      ? 'bg-[#edf5ff] dark:bg-[#1a2744]'
-                      : 'bg-[#f0f2f5] dark:bg-[#242526]'
-                  }`}
-                >
-                  <AppIcon
-                    android="pin_drop"
-                    size={19}
-                    color={focusedField === 'city' ? '#0866FF' : '#8a8d91'}
-                  />
-                  <TextInput
-                    value={city}
-                    onChangeText={setCity}
-                    onFocus={() => setFocusedField('city')}
-                    onBlur={() =>
-                      setFocusedField((prev) =>
-                        prev === 'city' ? null : prev
-                      )
-                    }
-                    placeholder={
-                      locale === 'bn'
-                        ? 'যেমন: Mirpur, Dhaka'
-                        : 'e.g. Mirpur, Dhaka'
-                    }
-                    placeholderTextColor={isDark ? '#73767a' : '#8a8d91'}
-                    className="flex-1 text-[14.5px] text-[#1e2329] dark:text-[#e4e6eb] py-0"
-                  />
-                </View>
-              </View>
+            <View className="gap-4">
+              <LocationSelector
+                value={locationValue}
+                onChange={setLocationValue}
+              />
 
               {/* Step 4 Action Buttons */}
               <View className="flex-row gap-3 pt-2">
                 <Pressable
                   onPress={() => {
                     setErrorMessage('');
-                    setCountry('');
-                    setStateName('');
-                    setCity('');
+                    setLocationValue(EMPTY_LOCATION);
                     setStep(5);
                   }}
                   className="flex-1 h-12 rounded-2xl bg-[#f0f2f5] dark:bg-[#242526] active:bg-[#e4e6eb] dark:active:bg-[#3a3b3c] items-center justify-center"
@@ -1100,7 +1015,7 @@ export default function RegisterScreen() {
 
           {/* STEP 5: Blood Group */}
           {step === 5 && (
-            <View className="space-y-4 gap-4">
+            <View className="gap-4">
               {/* 8 Blood Group Cards */}
               <View className="flex-row flex-wrap gap-2.5 py-1 justify-between">
                 {BLOOD_GROUPS.map((bg) => {
@@ -1173,7 +1088,7 @@ export default function RegisterScreen() {
           )}
 
           {/* Bottom Switch: Log In Prompt */}
-          <View className="flex-row items-center justify-center gap-1.5 mt-8 py-2">
+          <View className="flex-row items-center justify-center gap-1.5 mt-5 py-1">
             <Text className="text-[13.5px] text-[#65676b] dark:text-[#b0b3b8]">
               {locale === 'bn'
                 ? 'আগে থেকেই অ্যাকাউন্ট আছে?'
@@ -1191,7 +1106,7 @@ export default function RegisterScreen() {
           </View>
 
           {/* Peaceful Platform Tagline */}
-          <Text className="text-[11.5px] text-[#8a8d91] dark:text-[#73767a] text-center mt-6">
+          <Text className="text-[11.5px] text-[#8a8d91] dark:text-[#73767a] text-center mt-3">
             {locale === 'bn'
               ? 'PeaceTweet • বিশুদ্ধ দোয়া ও পবিত্র সোশ্যাল নেটওয়ার্ক'
               : 'PeaceTweet • Pure Duas & Peaceful Social Platform'}

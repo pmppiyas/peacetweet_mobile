@@ -926,6 +926,7 @@ export default function PostPhotoViewerScreen() {
       <CommentsBottomSheetModal
         visible={isCommentsOpen}
         onClose={() => setIsCommentsOpen(false)}
+        post={effectivePost}
         commentCount={commentCount}
         comments={comments}
         isLoadingComments={isLoadingComments}

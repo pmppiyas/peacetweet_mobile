@@ -88,32 +88,14 @@ export default function LoginScreen() {
       >
         <View className="w-full max-w-[420px] mx-auto px-6 py-10 justify-center">
           {/* Top Bar with Back Button */}
-          <View className="flex-row items-center justify-between mb-6">
-            <Pressable
-              onPress={() => {
-                if (router.canGoBack()) {
-                  router.back();
-                } else {
-                  router.replace('/');
-                }
-              }}
-              hitSlop={10}
-              accessibilityLabel="Back"
-              accessibilityRole="button"
-              className="h-10 w-10 items-center justify-center rounded-full bg-[#f0f2f5] dark:bg-[#242526] active:bg-[#e4e6eb] dark:active:bg-[#3a3b3c]"
-            >
-              <AppIcon
-                android="arrow_back"
-                ios="arrow.left"
-                size={20}
-                color={isDark ? '#e4e6eb' : '#1e2329'}
-              />
-            </Pressable>
-          </View>
+          <View className="flex-row items-center justify-between mb-10"></View>
 
           {/* Welcoming Hero & Brand Section */}
           <View className="mb-8">
-            <Pressable onPress={() => router.push('/')} className="mb-2 self-start">
+            <Pressable
+              onPress={() => router.push('/')}
+              className="mb-2 self-start"
+            >
               <Text className="text-[34px] font-black tracking-tight text-[#0866FF] dark:text-[#36a4fa]">
                 PeaceTweet
               </Text>

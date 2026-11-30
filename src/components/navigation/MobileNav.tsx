@@ -40,7 +40,10 @@ export function MobileNav({ activeTab, onTabPress }: MobileNavProps = {}) {
   } = useUi();
   const { isAuthenticated } = useAuth();
 
-  const isAuthPage = pathname === '/login' || pathname === '/register';
+  const isAuthPage =
+    pathname === '/login' ||
+    pathname === '/register' ||
+    pathname.startsWith('/auth/');
   const isPostViewerPage = pathname.startsWith('/post/');
   const isMessagesActive =
     pathname === '/messages' || pathname.startsWith('/messages/');

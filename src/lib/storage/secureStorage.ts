@@ -9,6 +9,7 @@ const NATIVE_STORE_FILENAME = 'peacetweet_storage.json';
 
 const memoryStore = new Map<string, string>();
 let nativeStoreHydrated = false;
+let flushTimer: ReturnType<typeof setTimeout> | null = null;
 
 function hydrateNativeStore(): void {
   if (nativeStoreHydrated || Platform.OS === 'web') return;
@@ -42,6 +43,17 @@ function flushNativeStore(): void {
   }
 }
 
+function scheduleFlushNativeStore(): void {
+  if (Platform.OS === 'web') return;
+  if (flushTimer) {
+    clearTimeout(flushTimer);
+  }
+  flushTimer = setTimeout(() => {
+    flushTimer = null;
+    flushNativeStore();
+  }, 80);
+}
+
 function getRawItem(key: string): string | null {
   if (Platform.OS === 'web' && typeof window !== 'undefined' && window.localStorage) {
     try {
@@ -64,7 +76,7 @@ function setRawItem(key: string, value: string): void {
   }
   hydrateNativeStore();
   memoryStore.set(key, value);
-  flushNativeStore();
+  scheduleFlushNativeStore();
 }
 
 function removeRawItem(key: string): void {
@@ -77,7 +89,7 @@ function removeRawItem(key: string): void {
   }
   hydrateNativeStore();
   memoryStore.delete(key);
-  flushNativeStore();
+  scheduleFlushNativeStore();
 }
 
 export const appStorage = {

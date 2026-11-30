@@ -280,29 +280,44 @@ export function UiProvider({ children }: { children: React.ReactNode }) {
     } catch {}
     return initial;
   });
+  const themeRef = useRef<'light' | 'dark'>(theme);
+  themeRef.current = theme;
+  const setColorSchemeRef = useRef(setColorScheme);
+  setColorSchemeRef.current = setColorScheme;
 
   useEffect(() => {
     const savedTheme = appStorage.getItem(THEME_STORAGE_KEY);
     const targetTheme =
-      savedTheme === 'dark' || savedTheme === 'light' ? savedTheme : theme;
-    setThemeState(targetTheme);
-    setColorScheme(targetTheme);
-  }, [setColorScheme]);
+      savedTheme === 'dark' || savedTheme === 'light'
+        ? savedTheme
+        : themeRef.current;
+    if (targetTheme !== themeRef.current) {
+      themeRef.current = targetTheme;
+      setThemeState(targetTheme);
+      try {
+        setColorSchemeRef.current(targetTheme);
+      } catch {}
+    }
+  }, []);
 
-  const setLocale = (nextLocale: 'bn' | 'en') => {
+  const setLocale = useCallback((nextLocale: 'bn' | 'en') => {
     setLocaleState(nextLocale);
-    appStorage.setItem(LOCALE_STORAGE_KEY, nextLocale);
-  };
+    setTimeout(() => {
+      appStorage.setItem(LOCALE_STORAGE_KEY, nextLocale);
+    }, 0);
+  }, []);
 
-  const toggleTheme = () => {
-    const nextTheme = theme === 'dark' ? 'light' : 'dark';
+  const toggleTheme = useCallback(() => {
+    const nextTheme = themeRef.current === 'dark' ? 'light' : 'dark';
+    themeRef.current = nextTheme;
     setThemeState(nextTheme);
     try {
-      nativewindColorScheme.set(nextTheme);
+      setColorSchemeRef.current(nextTheme);
     } catch {}
-    setColorScheme(nextTheme);
-    appStorage.setItem(THEME_STORAGE_KEY, nextTheme);
-  };
+    setTimeout(() => {
+      appStorage.setItem(THEME_STORAGE_KEY, nextTheme);
+    }, 0);
+  }, []);
 
   const [isNavHidden, setIsNavHiddenState] = useState(false);
   const isNavHiddenRef = useRef(false);

@@ -21,7 +21,11 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useUi } from '@/providers/UiProvider';
 import { useAuth } from '@/providers/AuthProvider';
-import { PostComment } from '@/features/feed/types/feed.types';
+import {
+  DuaReferenceItem,
+  FeedItem,
+  PostComment,
+} from '@/features/feed/types/feed.types';
 import { AppIcon } from '@/components/ui/Icon';
 import { RootOverlayPortal } from '@/components/ui/RootOverlayPortal';
 import { UserAvatar } from '@/components/ui/UserAvatar';
@@ -32,6 +36,7 @@ import Svg, { Path, Circle } from 'react-native-svg';
 export interface CommentsBottomSheetModalProps {
   visible: boolean;
   onClose: () => void;
+  post?: FeedItem | null;
   commentCount: number;
   comments: PostComment[];
   isLoadingComments: boolean;
@@ -304,11 +309,179 @@ const EmptyCommentsIllustration = memo(function EmptyCommentsIllustration({
   );
 });
 
+interface ResolvedDuaReferenceData {
+  structuredRefs: DuaReferenceItem[];
+  virtueText: string;
+  fallbackText: string;
+}
+
+function resolveDuaReferenceData(
+  post?: FeedItem | null
+): ResolvedDuaReferenceData | null {
+  const targetPost = post?.dua
+    ? post
+    : post?.originalPost?.dua
+      ? post.originalPost
+      : post;
+  const isDuaPost = Boolean(
+    targetPost &&
+      (targetPost.type === 'DUA' || targetPost.dua || targetPost.duaId)
+  );
+  if (!isDuaPost) return null;
+
+  const dua = targetPost?.dua;
+  if (!dua || (dua as any).isUnavailable) return null;
+
+  const structuredRefs: DuaReferenceItem[] = (dua.references || []).filter(
+    (r) => Boolean(r?.reference?.trim() || r?.source?.name?.trim())
+  );
+
+  const rawFadilah = String(dua.fadilah || '').trim();
+  const formattedStructured = structuredRefs.map((r) =>
+    r.source?.name ? `${r.source.name}: ${r.reference}` : r.reference
+  );
+  const matchesStructured =
+    Boolean(rawFadilah) &&
+    (formattedStructured.includes(rawFadilah) ||
+      formattedStructured.join(' • ') === rawFadilah);
+
+  const virtueText =
+    structuredRefs.length > 0 && rawFadilah && !matchesStructured
+      ? rawFadilah
+      : '';
+
+  const fallbackText =
+    structuredRefs.length === 0
+      ? String(
+          (dua as any)?.reference ||
+            rawFadilah ||
+            (targetPost as any)?.reference ||
+            ''
+        ).trim()
+      : '';
+
+  if (structuredRefs.length === 0 && !fallbackText) {
+    return null;
+  }
+
+  return { structuredRefs, virtueText, fallbackText };
+}
+
+const PinnedDuaReferenceCard = memo(function PinnedDuaReferenceCard({
+  structuredRefs,
+  virtueText,
+  fallbackText,
+  locale,
+  isDark,
+}: {
+  structuredRefs: DuaReferenceItem[];
+  virtueText: string;
+  fallbackText: string;
+  locale: 'bn' | 'en';
+  isDark: boolean;
+}) {
+  const accentColor = isDark ? '#34d399' : '#059669';
+  const badgeColor = isDark ? '#6ee7b7' : '#047857';
+
+  return (
+    <View
+      style={{
+        backgroundColor: isDark ? 'rgba(16, 185, 129, 0.1)' : '#ecfdf5',
+        borderWidth: 1,
+        borderColor: isDark ? 'rgba(16, 185, 129, 0.28)' : '#a7f3d0',
+      }}
+      className="mb-3.5 rounded-2xl px-3.5 py-3">
+      <View className="flex-row items-center justify-between gap-2 mb-1.5">
+        <View className="flex-row items-center gap-1.5">
+          <AppIcon
+            android="menu_book"
+            ios="book.fill"
+            size={15}
+            color={accentColor}
+          />
+          <Text
+            style={{ color: isDark ? '#34d399' : '#047857' }}
+            className="text-[12.5px] font-bold">
+            {locale === 'bn' ? 'রেফারেন্স (সূত্র)' : 'Reference'}
+          </Text>
+        </View>
+
+        <View
+          style={{
+            backgroundColor: isDark
+              ? 'rgba(16, 185, 129, 0.16)'
+              : 'rgba(5, 150, 105, 0.1)',
+          }}
+          className="flex-row items-center gap-1 px-2 py-0.5 rounded-full">
+          <Svg width={11} height={11} viewBox="0 0 24 24" fill={badgeColor}>
+            <Path d="M16 3H8v2l2 2v5l-2 2v2h3v5l1 1 1-1v-5h3v-2l-2-2V7l2-2V3z" />
+          </Svg>
+          <Text
+            style={{ color: badgeColor }}
+            className="text-[10.5px] font-semibold">
+            {locale === 'bn' ? 'পিন করা' : 'Pinned'}
+          </Text>
+        </View>
+      </View>
+
+      {structuredRefs.length > 0 ? (
+        <View className="gap-1.5">
+          {virtueText ? (
+            <Text
+              selectable={true}
+              className="text-[13.5px] leading-[20px] text-[#1f2937] dark:text-[#d1d5db] mb-1.5 select-text">
+              {virtueText}
+            </Text>
+          ) : null}
+          {structuredRefs.map((refItem, idx) => {
+            const label = refItem.source?.name
+              ? `${refItem.source.name}: ${refItem.reference}`
+              : refItem.reference;
+            return (
+              <View key={refItem.id || `dua-ref-${idx}`} className="gap-0.5">
+                <View className="flex-row items-center flex-wrap gap-1.5">
+                  <Text
+                    selectable={true}
+                    className="text-[14px] leading-[21px] text-[#050505] dark:text-[#e4e6eb] select-text">
+                    {label}
+                  </Text>
+                  {refItem.verified ? (
+                    <AppIcon
+                      android="verified"
+                      ios="checkmark.seal.fill"
+                      size={14}
+                      color={accentColor}
+                    />
+                  ) : null}
+                </View>
+                {refItem.note?.trim() ? (
+                  <Text
+                    selectable={true}
+                    className="text-[12.5px] leading-[18px] text-[#4b5563] dark:text-[#b0b3b8] select-text">
+                    {refItem.note.trim()}
+                  </Text>
+                ) : null}
+              </View>
+            );
+          })}
+        </View>
+      ) : (
+        <Text
+          selectable={true}
+          className="text-[14px] leading-[21px] text-[#050505] dark:text-[#e4e6eb] select-text">
+          {fallbackText}
+        </Text>
+      )}
+    </View>
+  );
+});
+
 const USE_NATIVE_ANIMATION = Platform.OS !== 'web';
 
 export function CommentsBottomSheetModal({
   visible,
   onClose,
+  post,
   commentCount,
   comments,
   isLoadingComments,
@@ -321,6 +494,7 @@ export function CommentsBottomSheetModal({
   const { locale, theme } = useUi();
   const { height: windowHeight } = useWindowDimensions();
   const isDark = theme === 'dark';
+  const duaRefData = resolveDuaReferenceData(post);
 
   const [isRendered, setIsRendered] = useState(visible);
   const [replyingTo, setReplyingTo] = useState<PostComment | null>(null);
@@ -756,6 +930,16 @@ export function CommentsBottomSheetModal({
                 onScroll={handleScroll}
                 onScrollEndDrag={handleScrollEnd}
                 onMomentumScrollEnd={handleScrollEnd}>
+                {duaRefData ? (
+                  <PinnedDuaReferenceCard
+                    structuredRefs={duaRefData.structuredRefs}
+                    virtueText={duaRefData.virtueText}
+                    fallbackText={duaRefData.fallbackText}
+                    locale={locale}
+                    isDark={isDark}
+                  />
+                ) : null}
+
                 {isLoadingComments && comments.length === 0 ? (
                   <View className="gap-4 py-2">
                     {[1, 2, 3, 4].map((i) => (

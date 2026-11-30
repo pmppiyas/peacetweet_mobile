@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { BackHandler, Platform, View } from 'react-native';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useGlobalSearchParams, usePathname } from 'expo-router';
 import { useUi } from '@/providers/UiProvider';
 import { useAuth } from '@/providers/AuthProvider';
 import { chatApi } from '@/features/chat/api/chat.api';
@@ -16,14 +16,27 @@ import { ChatView } from '@/features/chat/components/ChatView';
 import { AuthPromptScreen } from '@/components/ui/AuthPromptCard';
 import { BOTTOM_NAV_CLEARANCE } from '@/components/navigation/navMetrics';
 
-export default function MessagesScreen() {
+export default function MessagesScreen({
+  isTabInstance = false,
+}: {
+  isTabInstance?: boolean;
+} = {}) {
+  if (!isTabInstance) {
+    return null;
+  }
+  return <MessagesScreenContent />;
+}
+
+function MessagesScreenContent() {
+
   const {
     setActiveConversationId,
     setUnreadMessagesCount,
     setTabSwipeLocked,
   } = useUi();
   const { user, isAuthenticated, isLoading: isAuthLoading } = useAuth();
-  const params = useLocalSearchParams<{
+  const pathname = usePathname();
+  const params = useGlobalSearchParams<{
     conversationId?: string;
     userId?: string;
     user?: string;
@@ -72,10 +85,22 @@ export default function MessagesScreen() {
     [setActiveConversationId]
   );
 
+  const handledParamRef = useRef<string>('');
+
   const closeConversation = useCallback(() => {
     setActiveConversationId(null);
     setSelectedConversation(null);
   }, [setActiveConversationId]);
+
+  const closeConversationWithParamReset = useCallback(() => {
+    closeConversation();
+    handledParamRef.current = '';
+    if (params.userId || params.conversationId) {
+      try {
+        router.setParams({ userId: undefined, conversationId: undefined } as any);
+      } catch {}
+    }
+  }, [closeConversation, params.userId, params.conversationId]);
 
   // Clean up activeConversationId when leaving the Messages screen entirely
   useEffect(() => {
@@ -90,11 +115,11 @@ export default function MessagesScreen() {
       return;
     }
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      closeConversation();
+      closeConversationWithParamReset();
       return true;
     });
     return () => sub.remove();
-  }, [selectedConversation, closeConversation]);
+  }, [selectedConversation, closeConversationWithParamReset]);
 
   // Android back press when a conversation row is selected deselects it
   useEffect(() => {
@@ -195,11 +220,25 @@ export default function MessagesScreen() {
     [conversations, openConversation, setConversations]
   );
 
-  const handledParamRef = useRef<string>('');
+  useEffect(() => {
+    const onMessagesRoute =
+      pathname === '/messages' || pathname.startsWith('/messages/');
+    if (!onMessagesRoute) {
+      handledParamRef.current = '';
+      if (selectedConversation) {
+        closeConversation();
+      }
+      if (selectedConversationId) {
+        setSelectedConversationId(null);
+      }
+    }
+  }, [pathname, selectedConversation, selectedConversationId, closeConversation]);
 
   // Handle deep-link params (?conversationId=... or ?userId=...) cleanly without re-fetching on every conversations state update
   useEffect(() => {
-    if (!isAuthenticated) return;
+    const onMessagesRoute =
+      pathname === '/messages' || pathname.startsWith('/messages/');
+    if (!isAuthenticated || !onMessagesRoute) return;
 
     const currentKey = `${params.conversationId || ''}::${params.userId || ''}`;
     if (!currentKey || currentKey === '::' || handledParamRef.current === currentKey) {
@@ -213,9 +252,24 @@ export default function MessagesScreen() {
         openConversation(match);
       }
     } else if (params.userId) {
+      const targetUserId = String(params.userId);
+      const existing = conversations.find((c) => {
+        const other = getOtherUserFromConversation(c);
+        return (
+          other?.id === targetUserId ||
+          c.participantOneId === targetUserId ||
+          c.participantTwoId === targetUserId
+        );
+      });
+      if (existing) {
+        handledParamRef.current = currentKey;
+        openConversation(existing);
+        return;
+      }
+
       handledParamRef.current = currentKey;
       chatApi
-        .getOrCreateConversation(params.userId)
+        .getOrCreateConversation(targetUserId)
         .then((conv) => {
           openConversation(conv);
         })
@@ -223,7 +277,14 @@ export default function MessagesScreen() {
           handledParamRef.current = '';
         });
     }
-  }, [params.conversationId, params.userId, isAuthenticated, conversations.length, openConversation]);
+  }, [
+    pathname,
+    params.conversationId,
+    params.userId,
+    isAuthenticated,
+    conversations,
+    openConversation,
+  ]);
 
   const selectedConversationRef = useRef(selectedConversation);
   selectedConversationRef.current = selectedConversation;
@@ -407,7 +468,7 @@ export default function MessagesScreen() {
             <ChatView
               key={selectedConversation.id}
               conversation={selectedConversation}
-              onBack={closeConversation}
+              onBack={closeConversationWithParamReset}
               onConversationUpdated={handleConversationUpdated}
               onConversationMarkedRead={handleConversationMarkedRead}
             />

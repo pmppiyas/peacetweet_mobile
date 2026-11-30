@@ -2,6 +2,7 @@ import { useState, useCallback } from 'react';
 import { Platform } from 'react-native';
 import * as WebBrowser from 'expo-web-browser';
 import * as Linking from 'expo-linking';
+import * as Crypto from 'expo-crypto';
 import { useAuth } from '@/providers/AuthProvider';
 import { envConfig, getValidatedGoogleClientId } from '@/config/env.config';
 
@@ -78,12 +79,40 @@ export function parseOAuthUrl(urlString: string) {
   };
 }
 
+function getNativeGoogleClientAndRedirect(): {
+  clientId: string;
+  redirectUri: string;
+  isNativeClient: boolean;
+} | null {
+  const rawId =
+    Platform.OS === 'android'
+      ? envConfig.googleAndroidClientId
+      : Platform.OS === 'ios'
+        ? envConfig.googleIosClientId
+        : undefined;
+
+  if (!rawId) return null;
+  const prefix = rawId.replace(/\.apps\.googleusercontent\.com$/i, '');
+  return {
+    clientId: rawId,
+    redirectUri: `com.googleusercontent.apps.${prefix}:/oauthredirect`,
+    isNativeClient: true,
+  };
+}
+
 export function useGoogleAuth() {
   const { loginWithGoogle, isGoogleLoggingIn } = useAuth();
   const [isPrompting, setIsPrompting] = useState(false);
   const [googleError, setGoogleError] = useState<string | null>(null);
 
   const getRedirectUri = useCallback(() => {
+    if (Platform.OS !== 'web') {
+      const nativeCfg = getNativeGoogleClientAndRedirect();
+      if (nativeCfg) {
+        return nativeCfg.redirectUri;
+      }
+    }
+
     if (envConfig.googleRedirectUri) {
       return envConfig.googleRedirectUri;
     }
@@ -99,23 +128,62 @@ export function useGoogleAuth() {
 
   const promptGoogleTokens = useCallback(async () => {
     setGoogleError(null);
-    const clientId = getValidatedGoogleClientId();
-    const redirectUri = getRedirectUri();
-    const nonce = generateNonce();
+    const nativeCfg =
+      Platform.OS !== 'web' ? getNativeGoogleClientAndRedirect() : null;
+    const clientId = nativeCfg?.clientId || getValidatedGoogleClientId();
+    const redirectUri = nativeCfg?.redirectUri || getRedirectUri();
 
     setIsPrompting(true);
 
     try {
-      const authUrl =
-        `https://accounts.google.com/o/oauth2/v2/auth?` +
-        new URLSearchParams({
-          client_id: clientId,
-          redirect_uri: redirectUri,
-          response_type: 'token id_token',
-          scope: 'openid email profile',
-          nonce,
-          prompt: 'select_account',
-        }).toString();
+      let authUrl = '';
+      let pkceVerifier: string | null = null;
+
+      if (Platform.OS === 'web') {
+        authUrl =
+          `https://accounts.google.com/o/oauth2/v2/auth?` +
+          new URLSearchParams({
+            client_id: clientId,
+            redirect_uri: redirectUri,
+            response_type: 'code',
+            scope: 'openid email profile',
+            access_type: 'offline',
+            prompt: 'select_account',
+          }).toString();
+      } else if (nativeCfg?.isNativeClient) {
+        pkceVerifier = `${generateNonce()}${generateNonce()}`;
+        const base64Digest = await Crypto.digestStringAsync(
+          Crypto.CryptoDigestAlgorithm.SHA256,
+          pkceVerifier,
+          { encoding: Crypto.CryptoEncoding.BASE64 }
+        );
+        const codeChallenge = base64Digest
+          .replace(/\+/g, '-')
+          .replace(/\//g, '_')
+          .replace(/=+$/, '');
+
+        authUrl =
+          `https://accounts.google.com/o/oauth2/v2/auth?` +
+          new URLSearchParams({
+            client_id: clientId,
+            redirect_uri: redirectUri,
+            response_type: 'code',
+            scope: 'openid email profile',
+            code_challenge: codeChallenge,
+            code_challenge_method: 'S256',
+            prompt: 'select_account',
+          }).toString();
+      } else {
+        authUrl =
+          `https://accounts.google.com/o/oauth2/v2/auth?` +
+          new URLSearchParams({
+            client_id: clientId,
+            redirect_uri: redirectUri,
+            response_type: 'code',
+            scope: 'openid email profile',
+            prompt: 'select_account',
+          }).toString();
+      }
 
       const result = await WebBrowser.openAuthSessionAsync(
         authUrl,
@@ -129,6 +197,42 @@ export function useGoogleAuth() {
           const err = parsed.errorDescription || parsed.error;
           setGoogleError(err);
           throw new Error(err);
+        }
+
+        if (nativeCfg?.isNativeClient && parsed.code && pkceVerifier) {
+          const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/x-www-form-urlencoded',
+            },
+            body: new URLSearchParams({
+              client_id: clientId,
+              code: parsed.code,
+              code_verifier: pkceVerifier,
+              redirect_uri: redirectUri,
+              grant_type: 'authorization_code',
+            }).toString(),
+          });
+          const tokenData = (await tokenRes.json()) as {
+            access_token?: string;
+            id_token?: string;
+            error?: string;
+            error_description?: string;
+          };
+
+          if (!tokenRes.ok || (!tokenData.access_token && !tokenData.id_token)) {
+            const err =
+              tokenData.error_description ||
+              tokenData.error ||
+              'Failed to exchange Google authorization code.';
+            setGoogleError(err);
+            throw new Error(err);
+          }
+
+          return {
+            idToken: tokenData.id_token,
+            accessToken: tokenData.access_token,
+          };
         }
 
         if (!parsed.idToken && !parsed.accessToken && !parsed.code) {

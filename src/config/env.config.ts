@@ -6,6 +6,8 @@ export interface EnvConfig {
   socketUrl: string;
   googleClientId: string;
   googleRedirectUri?: string;
+  googleAndroidClientId?: string;
+  googleIosClientId?: string;
 }
 
 function validateAndLoadEnv(): EnvConfig {
@@ -14,6 +16,10 @@ function validateAndLoadEnv(): EnvConfig {
   const socketUrl = process.env.EXPO_PUBLIC_SOCKET_URL?.trim() || '';
   const googleClientId = process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID?.trim() || '';
   const googleRedirectUri = process.env.EXPO_PUBLIC_GOOGLE_REDIRECT_URI?.trim();
+  const googleAndroidClientId =
+    process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID?.trim();
+  const googleIosClientId =
+    process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID?.trim();
 
   // Validate presence of critical variables during development
   if (__DEV__) {
@@ -38,6 +44,8 @@ function validateAndLoadEnv(): EnvConfig {
     socketUrl,
     googleClientId,
     googleRedirectUri,
+    googleAndroidClientId,
+    googleIosClientId,
   };
 }
 

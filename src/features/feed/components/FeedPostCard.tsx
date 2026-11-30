@@ -639,6 +639,7 @@ export function FeedPostCard({
       <CommentsBottomSheetModal
         visible={showComments}
         onClose={() => setShowComments(false)}
+        post={currentPost}
         commentCount={commentCount}
         comments={comments}
         isLoadingComments={isLoadingComments}

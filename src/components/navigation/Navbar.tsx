@@ -39,7 +39,10 @@ export function Navbar() {
   const expandAnim = useRef(new Animated.Value(0)).current;
   const inputRef = useRef<any>(null);
 
-  const isAuthPage = pathname === '/login' || pathname === '/register';
+  const isAuthPage =
+    pathname === '/login' ||
+    pathname === '/register' ||
+    pathname.startsWith('/auth/');
   const isPostViewerPage = pathname.startsWith('/post/');
   const isMessagesActive =
     pathname === '/messages' || pathname.startsWith('/messages/');

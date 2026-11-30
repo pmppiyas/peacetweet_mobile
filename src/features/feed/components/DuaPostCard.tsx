@@ -39,22 +39,6 @@ export function DuaPostCard({
             </Text>
           ) : null}
 
-          {/* Fadilah / Virtue */}
-          {dua.fadilah ? (
-            <View className="gap-1">
-              <Text
-                selectable={false}
-                className="text-[12px] font-bold uppercase tracking-wider text-primary-600 dark:text-primary-400 select-none">
-                {locale === 'bn' ? 'ফযীলত:' : 'Virtue:'}
-              </Text>
-              <Text
-                selectable={true}
-                className="text-[16.5px] text-[#1e2329] dark:text-[#e4e6eb] leading-[26px] select-text">
-                {dua.fadilah}
-              </Text>
-            </View>
-          ) : null}
-
           {/* Arabic Text (Collapsible) */}
           {dua.arabicText ? (
             <View className="gap-2">
@@ -119,24 +103,6 @@ export function DuaPostCard({
                 selectable={true}
                 className="text-[16.5px] text-[#1e2329] dark:text-[#e4e6eb] leading-[26px] select-text">
                 {dua.meaning || dua.meaningBangla}
-              </Text>
-            </View>
-          ) : null}
-
-          {/* References */}
-          {dua.references && dua.references.length > 0 ? (
-            <View className="pt-0.5">
-              <Text
-                selectable={true}
-                className="text-[13px] font-semibold text-[#65676b] dark:text-[#b0b3b8] select-text">
-                📖{' '}
-                {dua.references
-                  .map((r) =>
-                    r.source?.name
-                      ? `${r.source.name}: ${r.reference}`
-                      : r.reference
-                  )
-                  .join(' • ')}
               </Text>
             </View>
           ) : null}

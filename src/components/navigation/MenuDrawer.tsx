@@ -483,7 +483,9 @@ export function MenuDrawer() {
               </Text>
 
               {/* Dark / Light Mode Toggle */}
-              <View className="flex-row items-center justify-between px-3 py-2.5 rounded-xl bg-[#e6e9ef] dark:bg-[#3a3b3c]/50">
+              <Pressable
+                onPress={toggleTheme}
+                className="flex-row items-center justify-between px-3 py-2.5 rounded-xl bg-[#e6e9ef] dark:bg-[#3a3b3c]/50 active:opacity-80">
                 <View className="flex-row items-center gap-2.5">
                   <AppIcon
                     android={theme === 'dark' ? 'dark_mode' : 'light_mode'}
@@ -502,15 +504,12 @@ export function MenuDrawer() {
                   </Text>
                 </View>
 
-                <Pressable
-                  onPress={toggleTheme}
-                  className="px-3 py-1.5 rounded-lg bg-white dark:bg-[#242526]"
-                >
+                <View className="px-3 py-1.5 rounded-lg bg-white dark:bg-[#242526]">
                   <Text className="font-bold text-[12.5px] text-[#1e2329] dark:text-[#e4e6eb]">
                     {theme === 'dark' ? 'Switch Light' : 'Switch Dark'}
                   </Text>
-                </Pressable>
-              </View>
+                </View>
+              </Pressable>
 
               {/* Language Switcher */}
               <View className="flex-row items-center justify-between px-3 py-2.5 rounded-xl bg-[#e6e9ef] dark:bg-[#3a3b3c]/50">

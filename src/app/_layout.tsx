@@ -6,6 +6,7 @@ import {
   Easing,
   Platform,
   ScrollView,
+  StyleSheet,
   ToastAndroid,
   useWindowDimensions,
   View,
@@ -234,7 +235,10 @@ function AppShell() {
   }, []);
 
   const isDark = theme === 'dark';
-  const isAuthPage = pathname === '/login' || pathname === '/register';
+  const isAuthPage =
+    pathname === '/login' ||
+    pathname === '/register' ||
+    pathname.startsWith('/auth/');
   const isPostViewerPage = pathname.startsWith('/post/');
   const isPhotoViewerActive = isPostViewerPage || Boolean(activePhotoViewer);
   const isMessagesActive =
@@ -287,6 +291,7 @@ function AppShell() {
   const pagerRef = useRef<React.ElementRef<typeof ScrollView>>(null);
   const isManualScrollingRef = useRef(false);
   const hasInitialScrolledRef = useRef(false);
+  const prevIsTabRouteRef = useRef(isTabRoute);
 
   useEffect(() => {
     if (activeTab !== '/' || pathname !== '/') {
@@ -299,28 +304,50 @@ function AppShell() {
     if (isTabRoute) {
       activeTabRef.current = normalizedPath;
       setActiveTab(normalizedPath);
-      const idx = (TAB_ORDER as readonly string[]).indexOf(normalizedPath);
-      if (idx !== -1) {
-        currentScrolledIndexRef.current = idx;
-        dragStartIndexRef.current = idx;
-      }
     }
   }, [normalizedPath, isTabRoute]);
 
-  // Sync horizontal pager when tab is switched via bottom bar or links
+  // Sync horizontal pager when tab is switched via bottom bar, deep link, or returning from non-tab routes
   useEffect(() => {
-    if (currentScrolledIndexRef.current === currentTabIndex) {
+    const returningToTabs = !prevIsTabRouteRef.current && isTabRoute;
+    prevIsTabRouteRef.current = isTabRoute;
+
+    if (
+      !isTabRoute ||
+      !pagerRef.current ||
+      effectiveWidth <= 0 ||
+      currentTabIndex < 0
+    ) {
       return;
     }
-    if (isManualScrollingRef.current) return;
+
+    const isInitial = !hasInitialScrolledRef.current;
+    const needsSync =
+      isInitial ||
+      returningToTabs ||
+      currentScrolledIndexRef.current !== currentTabIndex;
+
+    if (!needsSync || isManualScrollingRef.current) {
+      return;
+    }
+
+    hasInitialScrolledRef.current = true;
     currentScrolledIndexRef.current = currentTabIndex;
     dragStartIndexRef.current = currentTabIndex;
-    if (isTabRoute && pagerRef.current && effectiveWidth > 0 && currentTabIndex >= 0) {
-      const isInitial = !hasInitialScrolledRef.current;
-      hasInitialScrolledRef.current = true;
-      pagerRef.current.scrollTo({
-        x: currentTabIndex * effectiveWidth,
-        animated: !isInitial,
+
+    const targetX = currentTabIndex * effectiveWidth;
+    const shouldAnimate = !isInitial && !returningToTabs;
+    pagerRef.current.scrollTo({
+      x: targetX,
+      animated: shouldAnimate,
+    });
+
+    if (isInitial || returningToTabs) {
+      requestAnimationFrame(() => {
+        pagerRef.current?.scrollTo({
+          x: targetX,
+          animated: false,
+        });
       });
     }
   }, [currentTabIndex, isTabRoute, effectiveWidth]);
@@ -511,83 +538,95 @@ function AppShell() {
           overflow: 'hidden',
         }}
         className="flex-1 relative">
-        {/* Real Native Horizontal Tab Pager */}
-        <View
-          onLayout={(e) => {
-            const w = Math.round(e.nativeEvent.layout.width);
-            if (w > 0 && w !== containerWidth) {
-              setContainerWidth(w);
-            }
-          }}
-          style={{
-            flex: 1,
-            display: isTabRoute ? 'flex' : 'none',
-          }}>
-          <ScrollView
-            ref={(node) => {
-              (pagerRef as any).current = node;
-              registerTabPager(node);
+        <View style={{ flex: 1, position: 'relative' }}>
+          {/* Real Native Horizontal Tab Pager (kept laid out to prevent Home flash & scroll reset) */}
+          <View
+            pointerEvents={isTabRoute ? 'auto' : 'none'}
+            importantForAccessibility={isTabRoute ? 'auto' : 'no-hide-descendants'}
+            onLayout={(e) => {
+              const w = Math.round(e.nativeEvent.layout.width);
+              if (w > 0 && w !== containerWidth) {
+                setContainerWidth(w);
+              }
             }}
-            horizontal
-            pagingEnabled
-            keyboardShouldPersistTaps="handled"
-            showsHorizontalScrollIndicator={false}
-            scrollEnabled={canSwipeTabs}
-            {...({
-              onScrollShouldSetResponderCapture: (e: any) => {
-                if (isTabSwipeLockedRef.current) {
-                  e?.stopPropagation?.();
-                }
-                return false;
+            style={[
+              StyleSheet.absoluteFill,
+              {
+                opacity: isTabRoute ? 1 : 0,
+                zIndex: isTabRoute ? 2 : 0,
               },
-            } as any)}
-            bounces={false}
-            overScrollMode="never"
-            onScrollBeginDrag={() => {
-              isManualScrollingRef.current = true;
-              resetNavVisibility();
-            }}
-            onScroll={(e) => {
-              handleScroll(e.nativeEvent.contentOffset.x);
-            }}
-            onScrollEndDrag={handleScrollEndDrag}
-            scrollEventThrottle={16}
-            onMomentumScrollEnd={(e) => {
-              handleMomentumEnd(e.nativeEvent.contentOffset.x);
-            }}
-            contentContainerStyle={{ flexGrow: 1 }}
-            style={{ flex: 1 }}>
-            <View style={{ width: effectiveWidth, flex: 1 }}>
-              <HomeScreen />
-            </View>
-            <View style={{ width: effectiveWidth, flex: 1 }}>
-              <SavedScreen />
-            </View>
-            <View style={{ width: effectiveWidth, flex: 1 }}>
-              <MessagesScreen />
-            </View>
-            <View style={{ width: effectiveWidth, flex: 1 }}>
-              <NotificationsScreen />
-            </View>
-          </ScrollView>
-        </View>
+            ]}>
+            <ScrollView
+              ref={(node) => {
+                (pagerRef as any).current = node;
+                registerTabPager(node);
+              }}
+              horizontal
+              pagingEnabled
+              keyboardShouldPersistTaps="handled"
+              showsHorizontalScrollIndicator={false}
+              scrollEnabled={canSwipeTabs}
+              {...({
+                onScrollShouldSetResponderCapture: (e: any) => {
+                  if (isTabSwipeLockedRef.current) {
+                    e?.stopPropagation?.();
+                  }
+                  return false;
+                },
+              } as any)}
+              bounces={false}
+              overScrollMode="never"
+              onScrollBeginDrag={() => {
+                isManualScrollingRef.current = true;
+                resetNavVisibility();
+              }}
+              onScroll={(e) => {
+                handleScroll(e.nativeEvent.contentOffset.x);
+              }}
+              onScrollEndDrag={handleScrollEndDrag}
+              scrollEventThrottle={16}
+              onMomentumScrollEnd={(e) => {
+                handleMomentumEnd(e.nativeEvent.contentOffset.x);
+              }}
+              contentContainerStyle={{ flexGrow: 1 }}
+              style={{ flex: 1 }}>
+              <View style={{ width: effectiveWidth, flex: 1 }}>
+                <HomeScreen />
+              </View>
+              <View style={{ width: effectiveWidth, flex: 1 }}>
+                <SavedScreen />
+              </View>
+              <View style={{ width: effectiveWidth, flex: 1 }}>
+                <MessagesScreen isTabInstance />
+              </View>
+              <View style={{ width: effectiveWidth, flex: 1 }}>
+                <NotificationsScreen />
+              </View>
+            </ScrollView>
+          </View>
 
-        {/* Slot for Non-Tab Routes (e.g. /post/[id], /login, /blood, /settings) */}
-        <View
-          style={{
-            flex: 1,
-            display: isTabRoute ? 'none' : 'flex',
-          }}>
-          <MainContentSlot
-            topOffset={isFullBleedRoute ? 0 : showTopNav ? 60 : 0}
-            bottomOffset={
-              isFullBleedRoute || normalizedPath === '/settings'
-                ? 0
-                : showBottomNav
-                  ? BOTTOM_NAV_CLEARANCE
-                  : 0
-            }
-          />
+          {/* Slot for Non-Tab Routes (e.g. /post/[id], /login, /blood, /settings) */}
+          <View
+            pointerEvents={!isTabRoute ? 'auto' : 'none'}
+            importantForAccessibility={!isTabRoute ? 'auto' : 'no-hide-descendants'}
+            style={[
+              StyleSheet.absoluteFill,
+              {
+                opacity: !isTabRoute ? 1 : 0,
+                zIndex: !isTabRoute ? 2 : 0,
+              },
+            ]}>
+            <MainContentSlot
+              topOffset={isFullBleedRoute ? 0 : showTopNav ? 60 : 0}
+              bottomOffset={
+                isFullBleedRoute || normalizedPath === '/settings'
+                  ? 0
+                  : showBottomNav
+                    ? BOTTOM_NAV_CLEARANCE
+                    : 0
+              }
+            />
+          </View>
         </View>
 
         {showSearchOverlay ? (
