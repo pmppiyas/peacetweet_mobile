@@ -26,19 +26,19 @@ export function SearchSkeleton({ tab = 'ALL' }: SearchSkeletonProps) {
             {[0, 1].map((i) => (
               <View
                 key={i}
-                className="flex-row items-center justify-between py-1 gap-3">
-                <View className="flex-row items-center gap-3 flex-1">
-                  <Skeleton className="h-10 w-10 rounded-full shrink-0" />
+                className="flex-row items-center justify-between py-2 gap-3">
+                <View className="flex-row items-center gap-3.5 flex-1">
+                  <Skeleton className="h-12 w-12 rounded-full shrink-0" />
                   <View className="flex-1 gap-1.5">
                     <Skeleton
-                      className={`h-3.5 rounded-md ${
+                      className={`h-4 rounded-md ${
                         i === 0 ? 'w-2/5' : 'w-1/2'
                       }`}
                     />
-                    <Skeleton className="h-3 w-1/4 rounded-md" />
+                    <Skeleton className="h-3.5 w-1/3 rounded-md" />
                   </View>
                 </View>
-                <Skeleton className="h-7 w-16 rounded-lg shrink-0" />
+                <Skeleton className="h-9 w-24 rounded-xl shrink-0" />
               </View>
             ))}
           </View>

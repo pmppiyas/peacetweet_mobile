@@ -1,5 +1,12 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { View, Text, ScrollView, Pressable, Platform } from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  View,
+  Text,
+  ScrollView,
+  Pressable,
+  Platform,
+  ActivityIndicator,
+} from 'react-native';
 import { router } from 'expo-router';
 import { useUi } from '@/providers/UiProvider';
 import { useAuth } from '@/providers/AuthProvider';
@@ -7,9 +14,12 @@ import { AppIcon, AndroidSymbol } from '@/components/ui/Icon';
 import { UserAvatar } from '@/components/ui/UserAvatar';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { CACHE_KEYS, queryCache } from '@/lib/cache/queryCache';
+import { friendsApi } from '@/features/friends/api/friends.api';
+import { FriendItem, FriendRequestItem } from '@/features/friends/types/friends.types';
 import {
   GlobalSearchResult,
   SearchDuaItem,
+  SearchFriendshipStatus,
   SearchGroupItem,
   SearchHistoryItem,
   SearchScope,
@@ -37,11 +47,95 @@ const TABS: {
   { id: 'POSTS', labelEn: 'Posts', labelBn: 'পোস্ট', icon: 'article' },
 ];
 
+const SESSION_SEARCH_CACHE = new Map<string, GlobalSearchResult>();
+const MAX_SEARCH_CACHE_ENTRIES = 40;
+
+function makeSearchCacheKey(query: string, tab: SearchScope): string {
+  return `${query.normalize('NFC').trim().toLowerCase()}::${tab}`;
+}
+
+function setSessionSearchCache(key: string, value: GlobalSearchResult): void {
+  if (SESSION_SEARCH_CACHE.has(key)) {
+    SESSION_SEARCH_CACHE.delete(key);
+  } else if (SESSION_SEARCH_CACHE.size >= MAX_SEARCH_CACHE_ENTRIES) {
+    const oldestKey = SESSION_SEARCH_CACHE.keys().next().value;
+    if (oldestKey) SESSION_SEARCH_CACHE.delete(oldestKey);
+  }
+  SESSION_SEARCH_CACHE.set(key, value);
+}
+
 export function SearchPageView() {
   const { locale, theme, chatSearchQuery, setChatSearchQuery, setSearchOpen } =
     useUi();
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, user: currentUser } = useAuth();
   const isDark = theme === 'dark';
+
+  const [friendIdsMap, setFriendIdsMap] = useState<Record<string, boolean>>(() => {
+    const cached = queryCache.get<FriendItem[]>('friends:all') || [];
+    const next: Record<string, boolean> = {};
+    for (const item of cached) {
+      const fid = item.friendId || item.user?.id;
+      if (fid) next[fid] = true;
+    }
+    return next;
+  });
+  const [sentRequestIds, setSentRequestIds] = useState<Record<string, boolean>>({});
+  const [receivedRequestMap, setReceivedRequestMap] = useState<Record<string, string>>(() => {
+    const cached = queryCache.get<FriendRequestItem[]>('friends:requests') || [];
+    const next: Record<string, string> = {};
+    for (const req of cached) {
+      if (req.sender?.id && req.id) {
+        next[req.sender.id] = req.id;
+      }
+    }
+    return next;
+  });
+  const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isAuthenticated) {
+      setFriendIdsMap({});
+      setSentRequestIds({});
+      setReceivedRequestMap({});
+      return;
+    }
+
+    let active = true;
+    Promise.all([
+      friendsApi.getFriends({ limit: 100 }).catch(() => ({ items: [] as FriendItem[] })),
+      friendsApi.getSentFriendRequests({ limit: 100 }).catch(() => ({ items: [] as FriendRequestItem[] })),
+      friendsApi.getReceivedFriendRequests({ limit: 100 }).catch(() => ({ items: [] as FriendRequestItem[] })),
+    ]).then(([friendsRes, sentRes, receivedRes]) => {
+      if (!active) return;
+
+      const nextFriends: Record<string, boolean> = {};
+      for (const item of friendsRes.items || []) {
+        const fid = item.friendId || item.user?.id;
+        if (fid) nextFriends[fid] = true;
+      }
+      setFriendIdsMap(nextFriends);
+
+      const nextSent: Record<string, boolean> = {};
+      for (const req of sentRes.items || []) {
+        if (req.receiver?.id) {
+          nextSent[req.receiver.id] = true;
+        }
+      }
+      setSentRequestIds(nextSent);
+
+      const nextReceived: Record<string, string> = {};
+      for (const req of receivedRes.items || []) {
+        if (req.sender?.id && req.id) {
+          nextReceived[req.sender.id] = req.id;
+        }
+      }
+      setReceivedRequestMap(nextReceived);
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [isAuthenticated]);
 
   const [activeTab, setActiveTab] = useState<SearchScope>('ALL');
   const [history, setHistoryState] = useState<SearchHistoryItem[]>(() => {
@@ -60,11 +154,21 @@ export function SearchPageView() {
     if (local.length > 0) return false;
     return isAuthenticated;
   });
-  const [results, setResults] = useState<GlobalSearchResult | null>(null);
-  const [status, setStatus] = useState<
-    'idle' | 'pending' | 'success' | 'empty' | 'error'
-  >('idle');
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [resultsMap, setResultsMap] = useState<Record<string, GlobalSearchResult>>(
+    () => Object.fromEntries(SESSION_SEARCH_CACHE)
+  );
+  const [errorByKey, setErrorByKey] = useState<Record<string, string>>({});
+  const lastSearchedQueryRef = useRef<string>('');
+  const prevAuthUserIdRef = useRef<string | undefined>(currentUser?.id);
+
+  useEffect(() => {
+    if (prevAuthUserIdRef.current !== currentUser?.id) {
+      prevAuthUserIdRef.current = currentUser?.id;
+      SESSION_SEARCH_CACHE.clear();
+      setResultsMap({});
+      setErrorByKey({});
+    }
+  }, [currentUser?.id]);
 
   const setHistory = useCallback(
     (
@@ -129,33 +233,30 @@ export function SearchPageView() {
   const executeSearch = useCallback(
     async (q: string, tab: SearchScope) => {
       const clean = q.trim();
-      if (!clean) {
-        setResults(null);
-        setStatus('idle');
-        setErrorMessage(null);
-        return;
-      }
-      setStatus('pending');
-      setErrorMessage(null);
+      if (!clean) return;
+
+      const key = makeSearchCacheKey(clean, tab);
+      setErrorByKey((prev) => {
+        if (!(key in prev)) return prev;
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      });
+
       try {
         const res = await searchApi.searchGlobal({
           q: clean,
           type: tab,
           limit: 25,
         });
-        setResults(res);
-        if (res.total > 0) {
-          setStatus('success');
-        } else {
-          setStatus('empty');
-        }
+        setSessionSearchCache(key, res);
+        setResultsMap((prev) => ({ ...prev, [key]: res }));
       } catch {
-        setErrorMessage(
+        const msg =
           locale === 'bn'
             ? 'সার্চ করতে সমস্যা হয়েছে। ইন্টারনেট সংযোগ পরীক্ষা করুন।'
-            : 'Search request failed. Please check your connection.'
-        );
-        setStatus('error');
+            : 'Search request failed. Please check your connection.';
+        setErrorByKey((prev) => ({ ...prev, [key]: msg }));
       }
     },
     [locale]
@@ -163,16 +264,26 @@ export function SearchPageView() {
 
   useEffect(() => {
     if (!trimmedQuery) {
-      setResults(null);
-      setStatus('idle');
-      setErrorMessage(null);
+      lastSearchedQueryRef.current = '';
       return;
     }
 
-    setStatus('pending');
+    const normQuery = trimmedQuery.normalize('NFC').toLowerCase();
+    const exactKey = makeSearchCacheKey(trimmedQuery, activeTab);
+    const allKey = makeSearchCacheKey(trimmedQuery, 'ALL');
+
+    if (SESSION_SEARCH_CACHE.has(exactKey) || SESSION_SEARCH_CACHE.has(allKey)) {
+      lastSearchedQueryRef.current = normQuery;
+      return;
+    }
+
+    const isSameQueryTabSwitch = lastSearchedQueryRef.current === normQuery;
+    const delayMs = isSameQueryTabSwitch ? 0 : 240;
+
     const timer = setTimeout(() => {
+      lastSearchedQueryRef.current = normQuery;
       executeSearch(trimmedQuery, activeTab);
-    }, 240);
+    }, delayMs);
 
     return () => clearTimeout(timer);
   }, [trimmedQuery, activeTab, executeSearch]);
@@ -217,15 +328,22 @@ export function SearchPageView() {
     });
 
     if (item.entityType === 'USER' && item.entityId) {
+      const cleanUsername = (item.entitySubtext || '').replace(/^@/, '').trim();
       setSearchOpen(false);
       setChatSearchQuery('');
-      router.push({
-        pathname: '/messages',
-        params: {
-          userId: item.entityId,
-          username: (item.entitySubtext || '').replace('@', ''),
-        },
-      });
+      if (currentUser?.id && item.entityId === currentUser.id) {
+        router.push('/profile');
+      } else if (cleanUsername) {
+        router.push(`/${cleanUsername}` as any);
+      } else {
+        router.push({
+          pathname: '/messages',
+          params: {
+            userId: item.entityId,
+            username: cleanUsername,
+          },
+        });
+      }
       return;
     }
 
@@ -246,7 +364,42 @@ export function SearchPageView() {
     setChatSearchQuery(item.query);
   };
 
-  const handleSelectUser = (user: SearchUserItem) => {
+  const getUserRelation = (u: SearchUserItem): SearchFriendshipStatus => {
+    if ((currentUser?.id && u.id === currentUser.id) || u.friendshipStatus === 'SELF') {
+      return 'SELF';
+    }
+    if (friendIdsMap[u.id] || u.friendshipStatus === 'FRIENDS') {
+      return 'FRIENDS';
+    }
+    if (sentRequestIds[u.id] || u.friendshipStatus === 'REQUEST_SENT') {
+      return 'REQUEST_SENT';
+    }
+    if (receivedRequestMap[u.id] || u.friendshipStatus === 'REQUEST_RECEIVED') {
+      return 'REQUEST_RECEIVED';
+    }
+    return 'NONE';
+  };
+
+  const handleOpenUserProfile = (user: SearchUserItem) => {
+    recordHistoryItem({
+      query: user.name,
+      entityType: 'USER',
+      entityId: user.id,
+      entityName: user.name,
+      entityAvatar: user.avatarUrl,
+      entitySubtext: `@${user.username}`,
+    });
+    setSearchOpen(false);
+    setChatSearchQuery('');
+    router.push((currentUser?.id === user.id ? '/profile' : `/${user.username}`) as any);
+  };
+
+  const handleMessageUser = (user: SearchUserItem) => {
+    if (!isAuthenticated) {
+      setSearchOpen(false);
+      router.push('/login');
+      return;
+    }
     recordHistoryItem({
       query: user.name,
       entityType: 'USER',
@@ -261,6 +414,53 @@ export function SearchPageView() {
       pathname: '/messages',
       params: { userId: user.id, username: user.username },
     });
+  };
+
+  const handleAddFriend = async (targetUser: SearchUserItem) => {
+    if (!isAuthenticated) {
+      setSearchOpen(false);
+      router.push('/login');
+      return;
+    }
+    setActionLoadingId(targetUser.id);
+    try {
+      await friendsApi.sendFriendRequest(targetUser.id);
+      setSentRequestIds((prev) => ({ ...prev, [targetUser.id]: true }));
+      queryCache.invalidate('friends:suggestions');
+    } catch (err: any) {
+      const errMsg = String(err?.response?.data?.message || err?.message || '').toLowerCase();
+      if (errMsg.includes('already friends')) {
+        setFriendIdsMap((prev) => ({ ...prev, [targetUser.id]: true }));
+      } else if (errMsg.includes('already pending')) {
+        setSentRequestIds((prev) => ({ ...prev, [targetUser.id]: true }));
+      }
+    } finally {
+      setActionLoadingId(null);
+    }
+  };
+
+  const handleAcceptRequest = async (targetUser: SearchUserItem) => {
+    if (!isAuthenticated) {
+      setSearchOpen(false);
+      router.push('/login');
+      return;
+    }
+    const reqId = receivedRequestMap[targetUser.id] || targetUser.friendshipRequestId || targetUser.id;
+    setActionLoadingId(targetUser.id);
+    try {
+      await friendsApi.acceptFriendRequest(reqId);
+      setFriendIdsMap((prev) => ({ ...prev, [targetUser.id]: true }));
+      setReceivedRequestMap((prev) => {
+        const next = { ...prev };
+        delete next[targetUser.id];
+        return next;
+      });
+      queryCache.invalidate('friends:all');
+      queryCache.invalidate('friends:requests');
+    } catch {}
+    finally {
+      setActionLoadingId(null);
+    }
   };
 
   const handleSelectDua = (dua: SearchDuaItem) => {
@@ -289,6 +489,33 @@ export function SearchPageView() {
     setChatSearchQuery('');
     router.push('/groups');
   };
+
+  const activeExactKey = trimmedQuery
+    ? makeSearchCacheKey(trimmedQuery, activeTab)
+    : '';
+  const activeAllKey = trimmedQuery
+    ? makeSearchCacheKey(trimmedQuery, 'ALL')
+    : '';
+  const results: GlobalSearchResult | null = trimmedQuery
+    ? resultsMap[activeExactKey] || resultsMap[activeAllKey] || null
+    : null;
+  const activeError: string | null = trimmedQuery
+    ? errorByKey[activeExactKey] || null
+    : null;
+  const activeTabCount = !results
+    ? 0
+    : activeTab === 'USERS'
+      ? results.users.length
+      : activeTab === 'DUAS'
+        ? results.duas.length
+        : activeTab === 'GROUPS'
+          ? results.groups.length
+          : activeTab === 'POSTS'
+            ? results.posts.length
+            : results.users.length +
+              results.duas.length +
+              results.groups.length +
+              results.posts.length;
 
   return (
     <ScrollView
@@ -457,51 +684,10 @@ export function SearchPageView() {
         ) : (
           /* STATE 2: User is typing -> Full Page Categorized Search Results */
           <View className="gap-3.5 select-none">
-            {/* Quick Search Keyword Row */}
-            <Pressable
-              onPress={() => {
-                recordHistoryItem({
-                  query: trimmedQuery,
-                  entityType: 'KEYWORD',
-                });
-                executeSearch(trimmedQuery, activeTab);
-              }}
-              className="flex-row items-center gap-3 rounded-xl bg-white dark:bg-[#242526] p-3 border border-[#e4e6eb] dark:border-[#393a3b] active:opacity-85 select-none"
-            >
-              <View className="h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary-500 select-none">
-                <AppIcon android="search" size={18} color="#ffffff" />
-              </View>
-              <View className="min-w-0 flex-1 select-none">
-                <Text
-                  selectable={false}
-                  numberOfLines={1}
-                  className="text-sm text-[#050505] dark:text-[#e4e6eb] select-none"
-                >
-                  {locale === 'bn' ? 'অনুসন্ধান করুন ' : 'Search for '}
-                  <Text className="font-bold text-primary-600 dark:text-primary-400 select-none">
-                    &quot;{trimmedQuery}&quot;
-                  </Text>
-                </Text>
-                <Text
-                  selectable={false}
-                  className="text-xs text-[#65676b] dark:text-[#b0b3b8] select-none"
-                >
-                  {locale === 'bn'
-                    ? 'সকল মানুষ, দোয়া, গ্রুপ এবং পোস্ট খুঁজুন'
-                    : 'Search all posts, people, duas, and groups'}
-                </Text>
-              </View>
-              <AppIcon
-                android="chevron_right"
-                size={18}
-                color={isDark ? '#b0b3b8' : '#65676b'}
-              />
-            </Pressable>
-
-            {status === 'pending' ? (
+            {!results && !activeError ? (
               /* Loading Skeleton Cards */
               <SearchSkeleton tab={activeTab} />
-            ) : status === 'error' ? (
+            ) : !results && activeError ? (
               /* Error State with Retry */
               <View className="rounded-xl bg-white dark:bg-[#242526] p-6 border border-[#e4e6eb] dark:border-[#393a3b] items-center gap-3">
                 <AppIcon
@@ -511,10 +697,7 @@ export function SearchPageView() {
                   color="#ef4444"
                 />
                 <Text className="text-sm font-semibold text-rose-600 dark:text-rose-400 text-center">
-                  {errorMessage ||
-                    (locale === 'bn'
-                      ? 'সার্চ করতে সমস্যা হয়েছে।'
-                      : 'Search request failed.')}
+                  {activeError}
                 </Text>
                 <Pressable
                   onPress={() => executeSearch(trimmedQuery, activeTab)}
@@ -525,7 +708,7 @@ export function SearchPageView() {
                   </Text>
                 </Pressable>
               </View>
-            ) : status === 'empty' || !results || results.total === 0 ? (
+            ) : !results || activeTabCount === 0 ? (
               /* No Results Empty State */
               <View className="rounded-xl bg-white dark:bg-[#242526] border border-[#e4e6eb] dark:border-[#393a3b]">
                 <EmptyState
@@ -544,7 +727,7 @@ export function SearchPageView() {
                   className="py-10"
                 />
               </View>
-            ) : results ? (
+            ) : (
               <View className="gap-3.5">
                 {/* 1. PEOPLE */}
                 {(activeTab === 'ALL' || activeTab === 'USERS') &&
@@ -564,49 +747,119 @@ export function SearchPageView() {
                     </View>
 
                     <View className="divide-y divide-[#e4e6eb] dark:divide-[#393a3b] select-none">
-                      {results.users.map((u) => (
-                        <Pressable
-                          key={u.id}
-                          onPress={() => handleSelectUser(u)}
-                          className="flex-row items-center justify-between py-2.5 gap-3 select-none"
-                        >
-                          <View className="flex-row items-center gap-3 min-w-0 flex-1 select-none">
-                            <UserAvatar
-                              avatarUrl={u.avatarUrl}
-                              name={u.name}
-                              size="md"
-                            />
-                            <View className="min-w-0 flex-1 select-none">
-                              <Text
-                                selectable={false}
-                                numberOfLines={1}
-                                className="font-bold text-sm text-[#050505] dark:text-[#e4e6eb] select-none"
-                              >
-                                {u.name}
-                              </Text>
-                              <Text
-                                selectable={false}
-                                numberOfLines={1}
-                                className="text-xs text-[#65676b] dark:text-[#b0b3b8] select-none"
-                              >
-                                @{u.username}
-                              </Text>
-                            </View>
-                          </View>
-
-                          <Pressable
-                            onPress={() => handleSelectUser(u)}
-                            className="rounded-lg bg-primary-50 dark:bg-primary-950/40 px-3 py-1.5 select-none"
+                      {results.users.map((u) => {
+                        const relation = getUserRelation(u);
+                        const isWorking = actionLoadingId === u.id;
+                        return (
+                          <View
+                            key={u.id}
+                            className="py-3.5 flex-row items-center justify-between gap-3 select-none"
                           >
-                            <Text
-                              selectable={false}
-                              className="text-xs font-bold text-primary-600 dark:text-primary-400 select-none"
+                            <Pressable
+                              onPress={() => handleOpenUserProfile(u)}
+                              className="flex-row items-center gap-3.5 min-w-0 flex-1 pr-2 active:opacity-80 select-none"
                             >
-                              {locale === 'bn' ? 'মেসেজ' : 'Message'}
-                            </Text>
-                          </Pressable>
-                        </Pressable>
-                      ))}
+                              <UserAvatar
+                                avatarUrl={u.avatarUrl}
+                                name={u.name}
+                                size="lg"
+                                sizePx={48}
+                              />
+                              <View className="min-w-0 flex-1 select-none">
+                                <Text
+                                  selectable={false}
+                                  numberOfLines={1}
+                                  className="text-base font-bold text-[#050505] dark:text-[#e4e6eb] select-none"
+                                >
+                                  {u.name}
+                                </Text>
+                                <Text
+                                  selectable={false}
+                                  numberOfLines={1}
+                                  className="text-[14px] text-[#65676b] dark:text-[#b0b3b8] mt-0.5 select-none"
+                                >
+                                  @{u.username}
+                                  {u.location ? ` • ${u.location}` : ''}
+                                </Text>
+                              </View>
+                            </Pressable>
+
+                            {relation === 'SELF' ? null : relation === 'FRIENDS' ? (
+                              <Pressable
+                                onPress={() => handleMessageUser(u)}
+                                className="flex-row items-center gap-1.5 px-3.5 py-2 rounded-xl bg-primary-50 dark:bg-primary-950/60 active:opacity-80 shrink-0 select-none"
+                              >
+                                <AppIcon
+                                  android="chat_bubble"
+                                  size={16}
+                                  color="#0866FF"
+                                />
+                                <Text
+                                  selectable={false}
+                                  className="text-[14px] font-bold text-[#0866FF] dark:text-[#4599ff] select-none"
+                                >
+                                  {locale === 'bn' ? 'মেসেজ' : 'Message'}
+                                </Text>
+                              </Pressable>
+                            ) : relation === 'REQUEST_SENT' ? (
+                              <View
+                                style={{
+                                  borderColor: isDark ? '#3e4042' : '#ced0d4',
+                                }}
+                                className="px-3.5 py-2 rounded-xl border bg-[#e6e9ef] dark:bg-[#3a3b3c] shrink-0 select-none"
+                              >
+                                <Text
+                                  selectable={false}
+                                  className="text-[14px] font-bold text-[#65676b] dark:text-[#b0b3b8] select-none"
+                                >
+                                  {locale === 'bn' ? 'পাঠানো হয়েছে' : 'Requested'}
+                                </Text>
+                              </View>
+                            ) : relation === 'REQUEST_RECEIVED' ? (
+                              <Pressable
+                                onPress={() => handleAcceptRequest(u)}
+                                disabled={isWorking}
+                                className="flex-row items-center gap-1.5 px-3.5 py-2 rounded-xl bg-primary-500 active:bg-primary-600 disabled:opacity-70 shrink-0 select-none"
+                              >
+                                {isWorking ? (
+                                  <ActivityIndicator size="small" color="#ffffff" />
+                                ) : (
+                                  <Text
+                                    selectable={false}
+                                    className="text-[14px] font-bold text-white select-none"
+                                  >
+                                    {locale === 'bn' ? 'গ্রহণ করুন' : 'Confirm'}
+                                  </Text>
+                                )}
+                              </Pressable>
+                            ) : (
+                              <Pressable
+                                onPress={() => handleAddFriend(u)}
+                                disabled={isWorking}
+                                className="flex-row items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 active:bg-indigo-700 disabled:opacity-70 shrink-0 select-none"
+                              >
+                                {isWorking ? (
+                                  <ActivityIndicator size="small" color="#ffffff" />
+                                ) : (
+                                  <>
+                                    <AppIcon
+                                      android="person_add"
+                                      size={16}
+                                      color="#ffffff"
+                                    />
+                                    <Text
+                                      selectable={false}
+                                      className="text-[14px] font-bold text-white select-none"
+                                    >
+                                      {locale === 'bn' ? 'অ্যাড ফ্রেন্ড' : 'Add Friend'}
+                                    </Text>
+                                  </>
+                                )}
+                              </Pressable>
+                            )}
+                          </View>
+                        );
+                      })}
                     </View>
                   </View>
                 ) : null}
@@ -785,7 +1038,7 @@ export function SearchPageView() {
                   </View>
                 ) : null}
               </View>
-            ) : null}
+            )}
           </View>
         )}
       </View>

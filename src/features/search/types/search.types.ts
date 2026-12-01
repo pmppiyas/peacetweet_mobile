@@ -26,6 +26,13 @@ export interface AddSearchHistoryInput {
   entitySubtext?: string | null;
 }
 
+export type SearchFriendshipStatus =
+  | 'SELF'
+  | 'FRIENDS'
+  | 'REQUEST_SENT'
+  | 'REQUEST_RECEIVED'
+  | 'NONE';
+
 export interface SearchUserItem {
   id: string;
   name: string;
@@ -33,6 +40,9 @@ export interface SearchUserItem {
   avatarUrl?: string | null;
   userStatus?: string;
   badge?: string;
+  location?: string | null;
+  friendshipStatus?: SearchFriendshipStatus;
+  friendshipRequestId?: string | null;
 }
 
 export interface SearchDuaItem {

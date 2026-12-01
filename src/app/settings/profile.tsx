@@ -69,6 +69,7 @@ export default function EditProfileScreen() {
   const [emailInput, setEmailInput] = useState('');
   const [otpCode, setOtpCode] = useState('');
   const [otpSent, setOtpSent] = useState(false);
+  const [resendCooldown, setResendCooldown] = useState(0);
   const [devOtpHint, setDevOtpHint] = useState<string | null>(null);
   const [isSendingOtp, setIsSendingOtp] = useState(false);
   const [isConfirmingOtp, setIsConfirmingOtp] = useState(false);
@@ -112,6 +113,14 @@ export default function EditProfileScreen() {
       setLocationValue(matchUserLocationToGeo(user));
     }
   }, [user]);
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = setTimeout(() => {
+      setResendCooldown((prev) => Math.max(0, prev - 1));
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [resendCooldown]);
 
   if (!isAuthenticated && !isAuthLoading) {
     return (
@@ -393,6 +402,7 @@ export default function EditProfileScreen() {
         return;
       }
       setOtpSent(true);
+      setResendCooldown(res.cooldownSeconds ?? 45);
       setDevOtpHint(res.devCode || null);
       showToast({
         type: 'success',
@@ -412,7 +422,12 @@ export default function EditProfileScreen() {
         (locale === 'bn'
           ? 'কোড পাঠাতে সমস্যা হয়েছে।'
           : 'Failed to send verification code.');
-      setErrorMessage(typeof msg === 'string' ? msg : JSON.stringify(msg));
+      const msgStr = typeof msg === 'string' ? msg : JSON.stringify(msg);
+      const waitMatch = msgStr.match(/wait\s+(\d+)s/i);
+      if (waitMatch?.[1]) {
+        setResendCooldown(Number(waitMatch[1]));
+      }
+      setErrorMessage(msgStr);
     } finally {
       setIsSendingOtp(false);
     }
@@ -444,6 +459,7 @@ export default function EditProfileScreen() {
       setOtpSent(false);
       setOtpCode('');
       setDevOtpHint(null);
+      setResendCooldown(0);
       const ptsNote =
         res.pointsAwarded > 0
           ? locale === 'bn'
@@ -492,6 +508,7 @@ export default function EditProfileScreen() {
       setOtpSent(false);
       setOtpCode('');
       setDevOtpHint(null);
+      setResendCooldown(0);
       const ptsNote =
         res.pointsAwarded > 0
           ? locale === 'bn'
@@ -1051,7 +1068,12 @@ export default function EditProfileScreen() {
 
                     <Pressable
                       onPress={handleSendEmailOtp}
-                      disabled={isSendingOtp || isConfirmingOtp || isVerifyingGoogle}
+                      disabled={
+                        isSendingOtp ||
+                        isConfirmingOtp ||
+                        isVerifyingGoogle ||
+                        resendCooldown > 0
+                      }
                       className="flex-1 min-w-[140px] h-10 flex-row items-center justify-center gap-1.5 rounded-xl bg-green-600 px-3 active:opacity-85 disabled:opacity-60"
                     >
                       {isSendingOtp ? (
@@ -1060,13 +1082,17 @@ export default function EditProfileScreen() {
                         <>
                           <AppIcon android="mail" size={15} color="#ffffff" />
                           <Text className="text-[13px] font-bold text-white">
-                            {otpSent
+                            {resendCooldown > 0
                               ? locale === 'bn'
-                                ? 'আবার কোড পাঠান'
-                                : 'Resend Code'
-                              : locale === 'bn'
-                                ? 'কোড পাঠান (OTP)'
-                                : 'Send Code (OTP)'}
+                                ? `আবার পাঠান (${resendCooldown}s)`
+                                : `Resend (${resendCooldown}s)`
+                              : otpSent
+                                ? locale === 'bn'
+                                  ? 'আবার কোড পাঠান'
+                                  : 'Resend Code'
+                                : locale === 'bn'
+                                  ? 'কোড পাঠান (OTP)'
+                                  : 'Send Code (OTP)'}
                           </Text>
                         </>
                       )}
@@ -1081,7 +1107,13 @@ export default function EditProfileScreen() {
                             ? `ডেভ ভেরিফিকেশন কোড: ${devOtpHint}`
                             : `Verification Code: ${devOtpHint}`}
                         </Text>
-                      ) : null}
+                      ) : (
+                        <Text className="text-[12px] text-[#65676b] dark:text-[#b0b3b8]">
+                          {locale === 'bn'
+                            ? 'connect.peacetweet@gmail.com থেকে পাঠানো ৬-সংখ্যার কোডটি লিখুন (Inbox/Spam চেক করুন)।'
+                            : 'Enter the 6-digit code sent from connect.peacetweet@gmail.com (check Inbox/Spam).'}
+                        </Text>
+                      )}
                       <View className="flex-row items-center gap-2">
                         <TextInput
                           value={otpCode}

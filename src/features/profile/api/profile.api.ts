@@ -27,6 +27,7 @@ export const profileApi = {
     deliveryMode?: 'resend' | 'smtp' | 'dev';
     devCode?: string;
     expiresInSeconds?: number;
+    cooldownSeconds?: number;
   }> => {
     const res = await apiClient.post<any>(
       API_ENDPOINTS.USERS.VERIFY_EMAIL_REQUEST,
