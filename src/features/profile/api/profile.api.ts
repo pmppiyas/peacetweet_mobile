@@ -118,10 +118,10 @@ export const profileApi = {
   },
 
   // Get user's joined groups
-  getUserGroups: async (): Promise<GroupItem[]> => {
+  getUserGroups: async (userId?: string): Promise<GroupItem[]> => {
     try {
       const res = await apiClient.get<any>(API_ENDPOINTS.GROUPS.MY, {
-        params: { limit: 20 },
+        params: { limit: 20, ...(userId ? { userId } : {}) },
       });
       const payload = res?.data?.data || res?.data || {};
       return payload.items || (Array.isArray(payload) ? payload : []);

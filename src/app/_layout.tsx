@@ -68,6 +68,7 @@ const NON_PROFILE_ROOT_SEGMENTS = new Set([
   'blood',
   'friends',
   'groups',
+  'group',
   'zakat',
   'points',
   'redeem',
@@ -246,6 +247,7 @@ function AppShell() {
   const isInsideActiveChat =
     isMessagesActive && Boolean(activeConversationId);
   const isSettingsProfile = pathname === '/settings/profile';
+  const isGroupDetailPage = pathname.startsWith('/group/');
   const isProfileRoute = isProfilePathname(pathname);
 
   useEffect(() => {
@@ -257,7 +259,8 @@ function AppShell() {
     !isPostViewerPage &&
     !isInsideActiveChat &&
     !isProfileRoute &&
-    !isSettingsProfile;
+    !isSettingsProfile &&
+    !isGroupDetailPage;
   const showBottomNav = showTopNav && !isSearchOpen;
   const showSearchOverlay = isSearchOpen && !isMessagesActive;
   const isFullBleedRoute = COLLAPSIBLE_NAV_ROUTES.has(pathname);
@@ -458,7 +461,7 @@ function AppShell() {
     ? photoViewerColor
     : isSettingsProfile
       ? surfaceColor
-      : isAuthPage || isProfileRoute
+      : isAuthPage || isProfileRoute || isGroupDetailPage
         ? canvasColor
         : surfaceColor;
 

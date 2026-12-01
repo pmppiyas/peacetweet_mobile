@@ -15,6 +15,7 @@ const RESERVED_ROUTES = new Set([
   'duas',
   'friends',
   'groups',
+  'group',
   'search',
   'users',
   'profile',
@@ -66,7 +67,7 @@ export default function UserProfileScreen() {
     if (lowerUsername === 'friends') {
       return <Redirect href="/friends" />;
     }
-    if (lowerUsername === 'groups') {
+    if (lowerUsername === 'groups' || lowerUsername === 'group') {
       return <Redirect href="/groups" />;
     }
     if (lowerUsername === 'saved') {

@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
-  Modal,
   View,
   Text,
   TextInput,
@@ -11,11 +10,12 @@ import {
   Dimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { StatusBar } from 'expo-status-bar';
 import { useUi, ComposerMode } from '@/providers/UiProvider';
 import { useAuth } from '@/providers/AuthProvider';
 import { useFeed } from '@/providers/FeedProvider';
+import { groupsApi } from '@/features/groups/api/groups.api';
 import { AppIcon } from '@/components/ui/Icon';
+import { RootOverlayPortal } from '@/components/ui/RootOverlayPortal';
 import { UserAvatar } from '@/components/ui/UserAvatar';
 import * as ImagePicker from 'expo-image-picker';
 import {
@@ -49,6 +49,7 @@ export function MobileComposerModal() {
     composerInitialAction,
     composerEditingPost,
     setComposerEditingPost,
+    composerGroupContext,
     locale,
     theme,
     setIsUploadingPost,
@@ -64,6 +65,9 @@ export function MobileComposerModal() {
   const isKeyboardVisibleRef = useRef(false);
   const [containerHeight, setContainerHeight] = useState(0);
   const unadjustedHeightRef = useRef(0);
+  const fullWindowHeightRef = useRef<number>(
+    Platform.OS === 'android' ? Dimensions.get('window').height : 0
+  );
   const scrollViewRef = useRef<any>(null);
   const currentScrollYRef = useRef(0);
   const lastScrollViewHeightRef = useRef(0);
@@ -132,6 +136,9 @@ export function MobileComposerModal() {
     };
   }, []);
 
+  const isComposerOpenRef = useRef(isComposerModalOpen);
+  isComposerOpenRef.current = isComposerModalOpen;
+
   useEffect(() => {
     if (!isComposerModalOpen) {
       isKeyboardVisibleRef.current = false;
@@ -140,6 +147,14 @@ export function MobileComposerModal() {
       unadjustedHeightRef.current = 0;
       lastScrollViewHeightRef.current = 0;
       currentScrollYRef.current = 0;
+    } else if (Platform.OS !== 'web' && Keyboard.isVisible?.()) {
+      const metrics = Keyboard.metrics?.();
+      const h = metrics?.height || 0;
+      isKeyboardVisibleRef.current = true;
+      setIsKeyboardVisible(true);
+      if (h > 0) {
+        setKeyboardHeight(h);
+      }
     }
   }, [isComposerModalOpen]);
 
@@ -196,7 +211,9 @@ export function MobileComposerModal() {
       isKeyboardVisibleRef.current = nextVisible;
       setIsKeyboardVisible(nextVisible);
       setKeyboardHeight(measured);
-      scheduleScrollFocusedInput(90);
+      if (isComposerOpenRef.current) {
+        scheduleScrollFocusedInput(90);
+      }
     });
 
     const hideSub = Keyboard.addListener(hideEvent, () => {
@@ -209,17 +226,40 @@ export function MobileComposerModal() {
       showSub.remove();
       hideSub.remove();
     };
-  }, [insets.bottom, isComposerModalOpen]);
+  }, [insets.bottom]);
 
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const sub = Dimensions.addEventListener('change', ({ window: win }: { window: { height: number } }) => {
+      if (
+        !isKeyboardVisibleRef.current &&
+        !Keyboard.isVisible?.() &&
+        win.height > 0
+      ) {
+        fullWindowHeightRef.current = Math.max(
+          fullWindowHeightRef.current,
+          win.height
+        );
+      }
+    });
+    return () => {
+      sub?.remove?.();
+    };
+  }, []);
+
+  const baselineHeight =
+    Platform.OS === 'android'
+      ? Math.max(unadjustedHeightRef.current, fullWindowHeightRef.current)
+      : unadjustedHeightRef.current;
+  const alreadyShrunk =
+    Platform.OS === 'android' && baselineHeight > 0 && containerHeight > 0
+      ? Math.max(0, baselineHeight - containerHeight)
+      : 0;
   const effectiveKeyboardPadding =
     keyboardHeight > 0
-      ? Math.max(
-          0,
-          keyboardHeight -
-            (containerHeight > 0 && unadjustedHeightRef.current > containerHeight
-              ? unadjustedHeightRef.current - containerHeight
-              : 0)
-        )
+      ? alreadyShrunk >= 40
+        ? 0
+        : Math.max(0, keyboardHeight - alreadyShrunk)
       : 0;
 
   const isEditing = Boolean(composerEditingPost);
@@ -252,9 +292,27 @@ export function MobileComposerModal() {
     setPrevModalOpen(false);
   }
 
+  const NORMAL_TEXT_MIN_HEIGHT = 80;
   const [content, setContent] = useState('');
-  const [contentHeight, setContentHeight] = useState(44);
+  const [contentHeight, setContentHeight] = useState(NORMAL_TEXT_MIN_HEIGHT);
   const contentInputRef = useRef<any>(null);
+  const focusContentInput = () => {
+    const input = contentInputRef.current;
+    if (!input) return;
+    // On Android, if EditText retained JS/native focus after IME was dismissed, blur first so focus() re-opens the keyboard.
+    if (
+      Platform.OS !== 'web' &&
+      !isKeyboardVisibleRef.current &&
+      input.isFocused?.()
+    ) {
+      input.blur?.();
+      requestAnimationFrame(() => {
+        contentInputRef.current?.focus?.();
+      });
+      return;
+    }
+    input.focus?.();
+  };
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -283,7 +341,7 @@ export function MobileComposerModal() {
         if (textarea && textarea.style) {
           textarea.style.height = 'auto';
           const isStyledBg = selectedBackground && selectedBackground.type !== 'none';
-          const minH = isStyledBg ? 44 : mediaUrls.length > 0 ? 36 : 52;
+          const minH = isStyledBg ? 44 : mediaUrls.length > 0 ? 44 : NORMAL_TEXT_MIN_HEIGHT;
           const newH = Math.max(minH, textarea.scrollHeight);
           textarea.style.height = `${newH}px`;
           setContentHeight(newH);
@@ -302,7 +360,7 @@ export function MobileComposerModal() {
         if (textarea && textarea.style) {
           textarea.style.height = 'auto';
           const isStyledBg = selectedBackground && selectedBackground.type !== 'none';
-          const minH = isStyledBg ? 44 : mediaUrls.length > 0 ? 36 : 52;
+          const minH = isStyledBg ? 44 : mediaUrls.length > 0 ? 44 : NORMAL_TEXT_MIN_HEIGHT;
           const newH = Math.max(minH, textarea.scrollHeight);
           textarea.style.height = `${newH}px`;
           setContentHeight(newH);
@@ -315,7 +373,7 @@ export function MobileComposerModal() {
   useEffect(() => {
     if (selectedBackground && selectedBackground.type !== 'none') {
       setTimeout(() => {
-        contentInputRef.current?.focus();
+        focusContentInput();
       }, 50);
     }
   }, [selectedBackground]);
@@ -336,10 +394,13 @@ export function MobileComposerModal() {
 
   const selectedFeeling = getFeelingById(feeling);
 
+  const wasComposerOpenRef = useRef(false);
+
   // Handle deep-link initial mode / action or edit post hydration when modal opens
   useEffect(() => {
     if (isComposerModalOpen) {
-      setContentHeight(44);
+      wasComposerOpenRef.current = true;
+      setContentHeight(NORMAL_TEXT_MIN_HEIGHT);
       if (composerEditingPost) {
         const isBlood =
           composerEditingPost.type === 'BLOOD_REQUEST' ||
@@ -394,8 +455,35 @@ export function MobileComposerModal() {
           setTimeout(() => {
             setShowFeelingPicker(true);
           }, 200);
+        } else if ((composerInitialMode || 'TEXT') === 'TEXT') {
+          const focusTimer = setTimeout(() => {
+            if (!contentInputRef.current?.isFocused?.()) {
+              contentInputRef.current?.focus?.();
+            }
+          }, 180);
+          return () => clearTimeout(focusTimer);
         }
       }
+    } else if (wasComposerOpenRef.current) {
+      wasComposerOpenRef.current = false;
+      Keyboard.dismiss();
+      setContent('');
+      setContentHeight(NORMAL_TEXT_MIN_HEIGHT);
+      setMediaUrls([]);
+      setMediaLayout('COLLAGE');
+      setSelectedBackground(null);
+      setShowBackgroundPicker(false);
+      setShowBackgroundSheet(false);
+      setFeeling(null);
+      setShowFeelingPicker(false);
+      setDuaTitle('');
+      setDuaArabicText('');
+      setDuaTransliteration('');
+      setDuaMeaning('');
+      setDuaFadilah('');
+      bloodForm.reset();
+      setErrorMessage(null);
+      setPostType('TEXT');
     }
   }, [
     isComposerModalOpen,
@@ -416,7 +504,7 @@ export function MobileComposerModal() {
 
   const resetForm = () => {
     setContent('');
-    setContentHeight(160);
+    setContentHeight(NORMAL_TEXT_MIN_HEIGHT);
     setMediaUrls([]);
     setMediaLayout('COLLAGE');
     setSelectedBackground(null);
@@ -590,6 +678,7 @@ export function MobileComposerModal() {
     // Capture snapshot of form inputs before immediate close & reset
     const pIsEditing = isEditing;
     const pEditingPost = composerEditingPost;
+    const pGroupContext = composerGroupContext;
     const pType = postType;
     const pContent = content.trim();
     const pMediaUrls = [...mediaUrls];
@@ -621,7 +710,8 @@ export function MobileComposerModal() {
         ? 'UPDATE'
         : pType === 'BLOOD_REQUEST'
         ? 'BLOOD'
-        : 'STANDARD'
+        : 'STANDARD',
+      pIsEditing ? null : pGroupContext?.id || null
     );
     handleClose();
 
@@ -687,8 +777,8 @@ export function MobileComposerModal() {
             });
           }
         } else if (pType === 'TEXT') {
-          await createPost({
-            type: 'TEXT',
+          const textPayload = {
+            type: 'TEXT' as const,
             content: pContent || undefined,
             mediaUrls: pMediaUrls.length > 0 ? pMediaUrls : undefined,
             mediaLayout:
@@ -698,16 +788,21 @@ export function MobileComposerModal() {
                   ? `BG:${pSelectedBackground.id}`
                   : 'COLLAGE',
             feeling: pFeeling || undefined,
-            visibility: 'PUBLIC',
-            status: 'PUBLISHED',
-          });
+            visibility: 'PUBLIC' as const,
+            status: 'PUBLISHED' as const,
+          };
+          if (pGroupContext?.id) {
+            await groupsApi.createGroupPost(pGroupContext.id, textPayload);
+          } else {
+            await createPost(textPayload);
+          }
         } else if (pType === 'DUA') {
-          await createPost({
-            type: 'DUA',
+          const duaPayload = {
+            type: 'DUA' as const,
             content: pDuaTitle ? `🌙 ${pDuaTitle}` : undefined,
             feeling: pFeeling || undefined,
-            visibility: 'PUBLIC',
-            status: 'PUBLISHED',
+            visibility: 'PUBLIC' as const,
+            status: 'PUBLISHED' as const,
             duaData: {
               title: pDuaTitle || undefined,
               meaning: pDuaMeaning,
@@ -715,7 +810,12 @@ export function MobileComposerModal() {
               fadilah: pDuaFadilah || undefined,
               arabicText: pDuaArabicText || undefined,
             },
-          });
+          };
+          if (pGroupContext?.id) {
+            await groupsApi.createGroupPost(pGroupContext.id, duaPayload);
+          } else {
+            await createPost(duaPayload);
+          }
         } else if (pType === 'BLOOD_REQUEST') {
           const fullProblem = [
             pProblem,
@@ -724,12 +824,12 @@ export function MobileComposerModal() {
             .filter(Boolean)
             .join(' - ');
 
-          await createPost({
-            type: 'BLOOD_REQUEST',
+          const bloodPayload = {
+            type: 'BLOOD_REQUEST' as const,
             content: pContent || (fullProblem ? `🩸 ${fullProblem}` : undefined),
             feeling: pFeeling || undefined,
-            visibility: 'PUBLIC',
-            status: 'PUBLISHED',
+            visibility: 'PUBLIC' as const,
+            status: 'PUBLISHED' as const,
             bloodRequestData: {
               patientName: pPatientName,
               forMyself: pForMyself,
@@ -747,7 +847,12 @@ export function MobileComposerModal() {
               problem: pProblem || undefined,
               note: pBloodNote || undefined,
             },
-          });
+          };
+          if (pGroupContext?.id) {
+            await groupsApi.createGroupPost(pGroupContext.id, bloodPayload);
+          } else {
+            await createPost(bloodPayload);
+          }
         }
 
         // Trigger success animation on bottom nav bar
@@ -785,21 +890,24 @@ export function MobileComposerModal() {
     })();
   };
 
+  const shouldAutoFocusText =
+    isComposerModalOpen &&
+    !isEditing &&
+    postType === 'TEXT' &&
+    composerInitialAction !== 'photo' &&
+    composerInitialAction !== 'feeling';
+
   return (
-    <Modal
-      visible={isComposerModalOpen}
-      transparent
-      statusBarTranslucent
-      navigationBarTranslucent
-      animationType="fade"
-      onRequestClose={handleClose}>
-      <StatusBar style={theme === 'dark' ? 'light' : 'dark'} />
+    <RootOverlayPortal>
       <View
         onLayout={(e) => {
           const h = e.nativeEvent.layout.height;
           if (h > 0) {
             setContainerHeight(h);
-            if (!isKeyboardVisibleRef.current || h > unadjustedHeightRef.current) {
+            const kbOpen =
+              isKeyboardVisibleRef.current ||
+              (Platform.OS !== 'web' && Boolean(Keyboard.isVisible?.()));
+            if (!kbOpen || h > unadjustedHeightRef.current) {
               unadjustedHeightRef.current = h;
             }
           }
@@ -877,12 +985,24 @@ export function MobileComposerModal() {
                   {user?.name || 'PeaceTweet User'}
                 </Text>
                 <View className="flex-row items-center gap-1.5 mt-0.5 flex-wrap">
-                  <View className="flex-row items-center gap-1 bg-primary-50 dark:bg-primary-950/60 px-2 py-0.5 rounded-full border border-primary-200/50 dark:border-primary-900/50">
-                    <AppIcon android="public" size={12} color="#1054be" />
-                    <Text className="text-[11.5px] font-semibold text-primary-700 dark:text-primary-300">
-                      Public
-                    </Text>
-                  </View>
+                  {composerGroupContext && !isEditing ? (
+                    <View className="flex-row items-center gap-1 bg-emerald-50 dark:bg-emerald-950/60 px-2 py-0.5 rounded-full border border-emerald-200/60 dark:border-emerald-800/60 max-w-[210px]">
+                      <AppIcon android="groups" size={12} color="#059669" />
+                      <Text
+                        numberOfLines={1}
+                        className="text-[11.5px] font-semibold text-emerald-700 dark:text-emerald-300"
+                      >
+                        {composerGroupContext.name}
+                      </Text>
+                    </View>
+                  ) : (
+                    <View className="flex-row items-center gap-1 bg-primary-50 dark:bg-primary-950/60 px-2 py-0.5 rounded-full border border-primary-200/50 dark:border-primary-900/50">
+                      <AppIcon android="public" size={12} color="#1054be" />
+                      <Text className="text-[11.5px] font-semibold text-primary-700 dark:text-primary-300">
+                        Public
+                      </Text>
+                    </View>
+                  )}
 
                   {selectedFeeling && (
                     <View className="flex-row items-center gap-1 bg-amber-50 dark:bg-amber-950/60 px-2 py-0.5 rounded-full border border-amber-200/60 dark:border-amber-900/60">
@@ -921,13 +1041,15 @@ export function MobileComposerModal() {
                     selectedBackground && selectedBackground.type !== 'none'
                       ? 44
                       : mediaUrls.length > 0
-                      ? 36
-                      : 52,
+                      ? 44
+                      : NORMAL_TEXT_MIN_HEIGHT,
                     Math.ceil(h)
                   )
                 )
               }
               contentInputRef={contentInputRef}
+              autoFocus={shouldAutoFocusText}
+              onFocusInput={focusContentInput}
               isShortText={isShortText}
               theme={theme}
               locale={locale}
@@ -1004,7 +1126,7 @@ export function MobileComposerModal() {
           insetsBottom={insets.bottom}
           theme={theme}
           locale={locale}
-          onFocusInput={() => contentInputRef.current?.focus()}
+          onFocusInput={focusContentInput}
         />
 
         {/* ────────────────── 4. FEELINGS CENTERED MODAL DIALOGUE ────────────────── */}
@@ -1032,6 +1154,6 @@ export function MobileComposerModal() {
           locale={locale}
         />
       </View>
-    </Modal>
+    </RootOverlayPortal>
   );
 }

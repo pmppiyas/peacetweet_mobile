@@ -277,8 +277,14 @@ export default function GroupsScreen() {
                         : undefined
                     }
                     className="py-3.5 flex-row items-center justify-between">
-                    {/* Left Icon & Text Info */}
-                    <View className="flex-row items-center gap-3 flex-1 pr-2">
+                    {/* Left Icon & Text Info -> Direct Group Detail */}
+                    <Pressable
+                      onPress={() => {
+                        const targetKey = group.slug || group.id;
+                        queryCache.set(`group:detail:${targetKey}`, group);
+                        router.push(`/group/${targetKey}` as any);
+                      }}
+                      className="flex-row items-center gap-3 flex-1 pr-2 active:opacity-80">
                       <View className="h-11 w-11 rounded-2xl bg-emerald-100 dark:bg-emerald-950/60 items-center justify-center shrink-0">
                         <AppIcon android="groups" size={22} color="#059669" />
                       </View>
@@ -301,7 +307,7 @@ export default function GroupsScreen() {
                               : 'Private'}
                         </Text>
                       </View>
-                    </View>
+                    </Pressable>
 
                     {/* Join / Member Action Button */}
                     <Pressable

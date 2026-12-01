@@ -31,6 +31,7 @@ import {
   subscribeToSearchHistory,
 } from '../api/search.api';
 import { FeedPostCard } from '@/features/feed/components/FeedPostCard';
+import { subscribeToPostDeleted } from '@/features/feed/api/feed.api';
 import { SearchSkeleton } from './SearchSkeleton';
 import { Skeleton } from '@/components/ui/Skeleton';
 
@@ -192,6 +193,35 @@ export function SearchPageView() {
       setIsHistoryLoading(false);
     });
     return unsubscribe;
+  }, []);
+
+  useEffect(() => {
+    return subscribeToPostDeleted((postId) => {
+      SESSION_SEARCH_CACHE.forEach((res, key) => {
+        if (res.posts?.some((p) => p.id === postId)) {
+          SESSION_SEARCH_CACHE.set(key, {
+            ...res,
+            posts: res.posts.filter((p) => p.id !== postId),
+          });
+        }
+      });
+      setResultsMap((prev) => {
+        let changed = false;
+        const next: Record<string, GlobalSearchResult> = {};
+        for (const [key, res] of Object.entries(prev)) {
+          if (res.posts?.some((p) => p.id === postId)) {
+            changed = true;
+            next[key] = {
+              ...res,
+              posts: res.posts.filter((p) => p.id !== postId),
+            };
+          } else {
+            next[key] = res;
+          }
+        }
+        return changed ? next : prev;
+      });
+    });
   }, []);
 
   // Load recent search history from API if authenticated
@@ -357,7 +387,7 @@ export function SearchPageView() {
     if (item.entityType === 'GROUP') {
       setSearchOpen(false);
       setChatSearchQuery('');
-      router.push('/groups');
+      router.push((item.entityId ? `/group/${item.entityId}` : '/groups') as any);
       return;
     }
 
@@ -477,17 +507,18 @@ export function SearchPageView() {
   };
 
   const handleSelectGroup = (group: SearchGroupItem) => {
+    const targetKey = group.slug || group.id;
     recordHistoryItem({
       query: group.name,
       entityType: 'GROUP',
-      entityId: group.slug || group.id,
+      entityId: targetKey,
       entityName: group.name,
       entityAvatar: group.avatarUrl,
       entitySubtext: `${group._count?.members || 0} members`,
     });
     setSearchOpen(false);
     setChatSearchQuery('');
-    router.push('/groups');
+    router.push(`/group/${targetKey}` as any);
   };
 
   const activeExactKey = trimmedQuery

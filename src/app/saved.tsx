@@ -14,6 +14,7 @@ import { useUi } from '@/providers/UiProvider';
 import { useAuth } from '@/providers/AuthProvider';
 import { useFeed } from '@/providers/FeedProvider';
 import { bookmarkApi } from '@/features/bookmark/api/bookmark.api';
+import { subscribeToPostDeleted } from '@/features/feed/api/feed.api';
 import { CACHE_KEYS, queryCache } from '@/lib/cache/queryCache';
 import {
   SavedFeedItem,
@@ -375,6 +376,12 @@ export default function SavedScreen() {
   useEffect(() => {
     fetchSaved(queryCache.has(CACHE_KEYS.SAVED_ITEMS));
   }, [fetchSaved]);
+
+  useEffect(() => {
+    return subscribeToPostDeleted((postId) => {
+      setAllSavedItems((prev) => prev.filter((item) => item.id !== postId));
+    });
+  }, [setAllSavedItems]);
 
   const handleRefresh = async () => {
     setIsRefreshing(true);

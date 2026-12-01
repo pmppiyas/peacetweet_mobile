@@ -131,13 +131,15 @@ export function Navbar() {
   }, [pathname]);
 
   const isSettingsProfile = pathname === '/settings/profile';
+  const isGroupDetailPage = pathname.startsWith('/group/');
   const isProfileRoute = isProfilePathname(pathname);
   if (
     isAuthPage ||
     isPostViewerPage ||
     isInsideActiveChat ||
     isProfileRoute ||
-    isSettingsProfile
+    isSettingsProfile ||
+    isGroupDetailPage
   ) {
     return null;
   }

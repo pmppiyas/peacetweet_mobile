@@ -6,7 +6,12 @@ import React, {
   useState,
 } from 'react';
 import { router } from 'expo-router';
-import { feedApi } from '@/features/feed/api/feed.api';
+import {
+  feedApi,
+  mergeUpdatedFeedItem,
+  notifyPostDeleted,
+  notifyPostUpdated,
+} from '@/features/feed/api/feed.api';
 import {
   CreatePostInput,
   FeedItem,
@@ -295,30 +300,14 @@ export function FeedProvider({ children }: { children: React.ReactNode }) {
         const updated = (res as any)?.data ?? res;
         if (updated && updated.id) {
           updateFeedState((prev) =>
-            prev.map((item) => {
-              if (item.id !== postId) return item;
-              const hasValidBlood =
-                updated.bloodRequest &&
-                !(updated.bloodRequest as any).isUnavailable;
-              const mergedBlood = hasValidBlood
-                ? updated.bloodRequest
-                : item.bloodRequest
-                ? {
-                    ...item.bloodRequest,
-                    ...(input.bloodRequestData || {}),
-                  }
-                : updated.bloodRequest;
-
-              return {
-                ...item,
-                ...updated,
-                bloodRequest: mergedBlood,
-                dua: updated.dua || item.dua,
-                author: updated.author || item.author,
-              };
-            })
+            prev.map((item) =>
+              item.id === postId
+                ? mergeUpdatedFeedItem(item, updated, input.bloodRequestData)
+                : item
+            )
           );
           queryCache.set(`post:detail:${postId}`, updated);
+          notifyPostUpdated(updated);
           return updated;
         }
         return null;
@@ -330,13 +319,15 @@ export function FeedProvider({ children }: { children: React.ReactNode }) {
   );
 
   const deletePost = useCallback(async (postId: string) => {
-    setItems((prev) => prev.filter((item) => item.id !== postId));
+    updateFeedState((prev) => prev.filter((item) => item.id !== postId));
+    queryCache.invalidate(`post:detail:${postId}`);
+    notifyPostDeleted(postId);
     try {
       await feedApi.deletePost(postId);
     } catch {
       await fetchFeed(true);
     }
-  }, [fetchFeed]);
+  }, [fetchFeed, updateFeedState]);
 
   const updateCommentCount = useCallback((postId: string, count: number) => {
     setItems((prev) =>

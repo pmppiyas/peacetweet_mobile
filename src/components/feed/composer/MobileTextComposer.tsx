@@ -92,6 +92,8 @@ export interface MobileTextComposerProps {
   contentHeight: number;
   onContentSizeChangeHeight: (h: number) => void;
   contentInputRef: React.RefObject<any>;
+  autoFocus?: boolean;
+  onFocusInput?: () => void;
   isShortText: boolean;
   theme?: 'light' | 'dark';
   locale?: string;
@@ -114,6 +116,8 @@ export function MobileTextComposer({
   contentHeight,
   onContentSizeChangeHeight,
   contentInputRef,
+  autoFocus = false,
+  onFocusInput,
   isShortText,
   theme = 'light',
   locale = 'bn',
@@ -129,12 +133,20 @@ export function MobileTextComposer({
   swipeActiveIdx,
   setSwipeActiveIdx,
 }: MobileTextComposerProps) {
+  const triggerFocus = () => {
+    if (onFocusInput) {
+      onFocusInput();
+    } else {
+      contentInputRef.current?.focus?.();
+    }
+  };
+
   return (
     <View className="gap-2.5 flex-1">
       {selectedBackground && selectedBackground.type !== 'none' && mediaUrls.length === 0 ? (
         /* Styled Background Post Card Input (WYSIWYG) */
         <Pressable
-          onPress={() => contentInputRef.current?.focus()}
+          onPress={triggerFocus}
           style={{
             width: '100%',
             minHeight: 280,
@@ -201,6 +213,7 @@ export function MobileTextComposer({
               multiline
               scrollEnabled={false}
               autoFocus
+              showSoftInputOnFocus={true}
               placeholder={
                 locale === 'bn'
                   ? 'আপনার ভাবনা বা সুন্দর কোনো কথা লিখুন...'
@@ -236,8 +249,8 @@ export function MobileTextComposer({
           </View>
         </Pressable>
       ) : (
-        /* Normal Text Input with Top-Right Style Button */
-        <View className="w-full">
+        /* Normal Text Input with Top-Right Style Button + Full-Canvas Tap-to-Focus */
+        <View className="w-full flex-1">
           {mediaUrls.length === 0 && onOpenBackgroundSheet && (
             <View className="flex-row justify-end mb-1">
               <Pressable
@@ -266,6 +279,8 @@ export function MobileTextComposer({
             onChangeText={onChangeContent}
             multiline
             scrollEnabled={false}
+            autoFocus={autoFocus}
+            showSoftInputOnFocus={true}
             onContentSizeChange={(e) => {
               const h = e.nativeEvent?.contentSize?.height;
               if (h && h > 0) {
@@ -279,8 +294,7 @@ export function MobileTextComposer({
             }
             placeholderTextColor={theme === 'dark' ? '#6e6e73' : '#8e8e93'}
             style={{
-              minHeight: mediaUrls.length > 0 ? 36 : 52,
-              height: Math.max(mediaUrls.length > 0 ? 36 : 52, contentHeight),
+              minHeight: mediaUrls.length > 0 ? 44 : 80,
               fontSize: isShortText ? 22 : 16,
               lineHeight: isShortText ? 30 : 22,
               width: '100%',
@@ -290,6 +304,7 @@ export function MobileTextComposer({
               margin: 0,
               ...(Platform.OS === 'web'
                 ? {
+                    height: Math.max(mediaUrls.length > 0 ? 44 : 80, contentHeight),
                     resize: 'none',
                     overflow: 'hidden',
                     boxSizing: 'border-box',
@@ -299,6 +314,20 @@ export function MobileTextComposer({
             className="w-full text-[#050505] dark:text-[#e4e6eb]"
             textAlignVertical="top"
           />
+
+          {mediaUrls.length === 0 && (
+            <Pressable
+              accessible={false}
+              onPress={triggerFocus}
+              style={
+                {
+                  flex: 1,
+                  minHeight: 160,
+                  ...(Platform.OS === 'web' ? { cursor: 'text' } : {}),
+                } as any
+              }
+            />
+          )}
         </View>
       )}
 

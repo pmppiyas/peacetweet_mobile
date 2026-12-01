@@ -51,6 +51,7 @@ export function MobileNav({ activeTab, onTabPress }: MobileNavProps = {}) {
     isMessagesActive && Boolean(activeConversationId);
 
   const isSettingsProfile = pathname === '/settings/profile';
+  const isGroupDetailPage = pathname.startsWith('/group/');
   const isProfileRoute = isProfilePathname(pathname);
 
   // NOTE: MobileNav intentionally stays mounted while the photo viewer is open
@@ -61,7 +62,8 @@ export function MobileNav({ activeTab, onTabPress }: MobileNavProps = {}) {
     isInsideActiveChat ||
     isSearchOpen ||
     isProfileRoute ||
-    isSettingsProfile
+    isSettingsProfile ||
+    isGroupDetailPage
   )
     return null;
 

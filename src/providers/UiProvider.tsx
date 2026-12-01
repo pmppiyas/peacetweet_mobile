@@ -23,10 +23,17 @@ export type PostUploadType = 'STANDARD' | 'BLOOD' | 'UPDATE';
 export type ComposerMode = 'TEXT' | 'DUA' | 'BLOOD_REQUEST';
 export type ComposerAction = 'photo' | 'feeling' | null;
 
+export interface ComposerGroupContext {
+  id: string;
+  name: string;
+  slug?: string;
+}
+
 export interface OpenComposerOptions {
   mode?: ComposerMode;
   action?: ComposerAction;
   editingPost?: FeedItem | null;
+  groupContext?: ComposerGroupContext | null;
 }
 
 export interface PhotoViewerState {
@@ -58,6 +65,8 @@ interface UiContextType {
   composerInitialAction: ComposerAction;
   composerEditingPost: FeedItem | null;
   setComposerEditingPost: (post: FeedItem | null) => void;
+  composerGroupContext: ComposerGroupContext | null;
+  setComposerGroupContext: (group: ComposerGroupContext | null) => void;
   openComposer: (options?: OpenComposerOptions) => void;
   activePhotoViewer: PhotoViewerState | null;
   openPhotoViewer: (post: FeedItem, initialImageUrl?: string) => void;
@@ -78,7 +87,12 @@ interface UiContextType {
   isUserOnline: (userId?: string) => boolean;
   isUploadingPost: boolean;
   postUploadType: PostUploadType;
-  setIsUploadingPost: (val: boolean, type?: PostUploadType) => void;
+  uploadingGroupId: string | null;
+  setIsUploadingPost: (
+    val: boolean,
+    type?: PostUploadType,
+    groupId?: string | null
+  ) => void;
   isPostUploadSuccess: boolean;
   setIsPostUploadSuccess: (val: boolean) => void;
   triggerPostSuccess: () => void;
@@ -168,11 +182,17 @@ export function UiProvider({ children }: { children: React.ReactNode }) {
     useState<ComposerAction>(null);
   const [composerEditingPost, setComposerEditingPost] =
     useState<FeedItem | null>(null);
+  const [composerGroupContext, setComposerGroupContext] =
+    useState<ComposerGroupContext | null>(null);
 
   const [isUploadingPost, setIsUploadingPostState] = useState(false);
   const [postUploadType, setPostUploadType] =
     useState<PostUploadType>('STANDARD');
+  const [uploadingGroupId, setUploadingGroupId] = useState<string | null>(null);
   const [isPostUploadSuccess, setIsPostUploadSuccess] = useState(false);
+  const uploadSuccessTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null
+  );
   const [toast, setToast] = useState<ToastItem | null>(null);
 
   const showToast = useCallback((options: ShowToastOptions) => {
@@ -191,19 +211,33 @@ export function UiProvider({ children }: { children: React.ReactNode }) {
 
   const setIsUploadingPost = (
     val: boolean,
-    type: PostUploadType = 'STANDARD'
+    type: PostUploadType = 'STANDARD',
+    groupId: string | null = null
   ) => {
     setIsUploadingPostState(val);
     if (val) {
+      if (uploadSuccessTimerRef.current) {
+        clearTimeout(uploadSuccessTimerRef.current);
+        uploadSuccessTimerRef.current = null;
+      }
+      setIsPostUploadSuccess(false);
       setPostUploadType(type);
+      setUploadingGroupId(groupId);
+    } else {
+      setUploadingGroupId(null);
     }
   };
 
   const triggerPostSuccess = () => {
     setIsUploadingPostState(false);
     setIsPostUploadSuccess(true);
-    setTimeout(() => {
+    if (uploadSuccessTimerRef.current) {
+      clearTimeout(uploadSuccessTimerRef.current);
+    }
+    uploadSuccessTimerRef.current = setTimeout(() => {
+      uploadSuccessTimerRef.current = null;
       setIsPostUploadSuccess(false);
+      setUploadingGroupId(null);
     }, 2500);
   };
 
@@ -212,6 +246,7 @@ export function UiProvider({ children }: { children: React.ReactNode }) {
     setComposerInitialMode(options?.mode || 'TEXT');
     setComposerInitialAction(options?.action || null);
     setComposerEditingPost(options?.editingPost || null);
+    setComposerGroupContext(options?.groupContext || null);
     setComposerModalOpenState(true);
   };
 
@@ -220,6 +255,7 @@ export function UiProvider({ children }: { children: React.ReactNode }) {
     if (!open) {
       setComposerInitialAction(null);
       setComposerEditingPost(null);
+      setComposerGroupContext(null);
     }
     setComposerModalOpenState(open);
   };
@@ -529,6 +565,8 @@ export function UiProvider({ children }: { children: React.ReactNode }) {
         composerInitialAction,
         composerEditingPost,
         setComposerEditingPost,
+        composerGroupContext,
+        setComposerGroupContext,
         openComposer,
         activePhotoViewer,
         openPhotoViewer,
@@ -549,6 +587,7 @@ export function UiProvider({ children }: { children: React.ReactNode }) {
         isUserOnline,
         isUploadingPost,
         postUploadType,
+        uploadingGroupId,
         setIsUploadingPost,
         isPostUploadSuccess,
         setIsPostUploadSuccess,

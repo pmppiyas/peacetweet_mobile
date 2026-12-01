@@ -26,7 +26,12 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useUi } from '@/providers/UiProvider';
 import { useAuth } from '@/providers/AuthProvider';
 import { useFeed } from '@/providers/FeedProvider';
-import { feedApi } from '@/features/feed/api/feed.api';
+import {
+  feedApi,
+  mergeUpdatedFeedItem,
+  subscribeToPostDeleted,
+  subscribeToPostUpdated,
+} from '@/features/feed/api/feed.api';
 
 const DEFAULT_PROFILE_COVER = require('@/assets/images/post-bg-warm-vintage.jpg');
 import { AppIcon } from '@/components/ui/Icon';
@@ -300,16 +305,19 @@ export function ProfileView({
 
   // Fetch groups
   const fetchGroups = useCallback(async () => {
+    if (!displayUser?.id) return;
     setIsGroupsLoading(true);
     try {
-      const items = await profileApi.getUserGroups();
+      const items = await profileApi.getUserGroups(
+        isOwner ? undefined : displayUser.id
+      );
       setGroups(items);
     } catch {
       // ignore
     } finally {
       setIsGroupsLoading(false);
     }
-  }, []);
+  }, [displayUser?.id, isOwner]);
 
   // Fetch saved items (only for owner)
   const fetchSaved = useCallback(async () => {
@@ -342,6 +350,24 @@ export function ProfileView({
     isOwner,
     isAuthenticated,
   ]);
+
+  useEffect(() => {
+    const unsubDelete = subscribeToPostDeleted((postId) => {
+      setPosts((prev) => prev.filter((p) => p.id !== postId));
+      setSavedItems((prev) => prev.filter((item) => item.id !== postId));
+    });
+    const unsubUpdate = subscribeToPostUpdated((updated) => {
+      setPosts((prev) =>
+        prev.map((p) =>
+          p.id === updated.id ? mergeUpdatedFeedItem(p, updated) : p
+        )
+      );
+    });
+    return () => {
+      unsubDelete();
+      unsubUpdate();
+    };
+  }, []);
 
   // Pull to refresh
   const handleRefresh = async () => {
@@ -1722,14 +1748,25 @@ export function ProfileView({
                       {groups.slice(0, 8).map((group) => (
                         <Pressable
                           key={group.id}
-                          onPress={() => router.push('/groups')}
+                          onPress={() => {
+                            const targetKey = group.slug || group.id;
+                            queryCache.set(
+                              `group:detail:${targetKey}`,
+                              isOwner
+                                ? group
+                                : { ...group, membership: undefined }
+                            );
+                            router.push(`/group/${targetKey}` as any);
+                          }}
                           className="items-center active:opacity-80"
                           style={{ width: 80 }}
                         >
                           <View className="h-16 w-16 rounded-2xl bg-teal-500 overflow-hidden items-center justify-center border border-[#e4e6eb] dark:border-[#393a3b]">
                             {group.avatarUrl ? (
                               <Image
-                                source={{ uri: group.avatarUrl }}
+                                source={{
+                                  uri: normalizeMediaUrl(group.avatarUrl),
+                                }}
                                 className="w-full h-full"
                                 resizeMode="cover"
                               />
@@ -1963,14 +2000,21 @@ export function ProfileView({
                     {groups.map((g) => (
                       <Pressable
                         key={g.id}
-                        onPress={() => router.push('/groups')}
+                        onPress={() => {
+                          const targetKey = g.slug || g.id;
+                          queryCache.set(
+                            `group:detail:${targetKey}`,
+                            isOwner ? g : { ...g, membership: undefined }
+                          );
+                          router.push(`/group/${targetKey}` as any);
+                        }}
                         className="flex-row items-center justify-between p-3 rounded-2xl active:bg-[#f0f2f5] dark:active:bg-[#2e2f30]"
                       >
                         <View className="flex-row items-center gap-3 flex-1 pr-2">
                           <View className="h-12 w-12 rounded-2xl bg-teal-500 items-center justify-center overflow-hidden border border-[#e4e6eb] dark:border-[#393a3b]">
                             {g.avatarUrl ? (
                               <Image
-                                source={{ uri: g.avatarUrl }}
+                                source={{ uri: normalizeMediaUrl(g.avatarUrl) }}
                                 className="w-full h-full"
                                 resizeMode="cover"
                               />

@@ -9,6 +9,63 @@ import {
   PostComment,
 } from '../types/feed.types';
 
+function createEventBus<T>() {
+  const listeners = new Set<(payload: T) => void>();
+  return {
+    subscribe: (listener: (payload: T) => void): (() => void) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    notify: (payload: T): void => {
+      listeners.forEach((fn) => {
+        try {
+          fn(payload);
+        } catch {}
+      });
+    },
+  };
+}
+
+const postDeletedBus = createEventBus<string>();
+const postUpdatedBus = createEventBus<FeedItem>();
+
+/** Subscribe to optimistic/confirmed post deletions across all screens. */
+export const subscribeToPostDeleted = postDeletedBus.subscribe;
+/** Notify all mounted screens immediately when a post is deleted. */
+export const notifyPostDeleted = postDeletedBus.notify;
+/** Subscribe to post edits across all screens. */
+export const subscribeToPostUpdated = postUpdatedBus.subscribe;
+/** Notify all mounted screens when a post is updated. */
+export const notifyPostUpdated = postUpdatedBus.notify;
+
+/** Merge an updated FeedItem into an existing item while preserving valid hydrated relations. */
+export function mergeUpdatedFeedItem(
+  item: FeedItem,
+  updated: FeedItem,
+  fallbackBloodData?: Record<string, any>
+): FeedItem {
+  const hasValidBlood =
+    updated.bloodRequest && !(updated.bloodRequest as any).isUnavailable;
+  const mergedBlood = hasValidBlood
+    ? updated.bloodRequest
+    : item.bloodRequest
+      ? {
+          ...item.bloodRequest,
+          ...(fallbackBloodData || {}),
+        }
+      : updated.bloodRequest;
+
+  return {
+    ...item,
+    ...updated,
+    bloodRequest: mergedBlood,
+    dua: updated.dua || item.dua,
+    author: updated.author || item.author,
+  };
+}
+
 export const feedApi = {
   getFeed: async (params?: FeedFilters): Promise<ApiResponse<FeedResponse>> => {
     const { data } = await apiClient.get<ApiResponse<FeedResponse>>(
