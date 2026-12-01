@@ -38,6 +38,7 @@ import {
   ComposerFeelingsModal,
   ComposerBackgroundSheetModal,
   useBloodComposerForm,
+  getComposerTextBoxBounds,
 } from './composer';
 
 export function MobileComposerModal() {
@@ -75,6 +76,7 @@ export function MobileComposerModal() {
 
   const scrollFocusedInputIntoView = () => {
     if (Platform.OS === 'web') return;
+    if (postType === 'TEXT' && mediaUrls.length === 0) return;
     const sv = scrollViewRef.current;
     if (!sv || typeof sv.measure !== 'function') return;
     const focusedInput = (TextInput as any)?.State?.currentlyFocusedInput?.();
@@ -331,42 +333,40 @@ export function MobileComposerModal() {
   // Dynamic Facebook-like typography: prominent large font for short thoughts, comfortable reading font for longer posts
   const isShortText = content.length < 85 && mediaUrls.length === 0;
 
+  const syncWebTextareaHeight = (textLen: number) => {
+    if (Platform.OS !== 'web' || !contentInputRef.current) return;
+    try {
+      const node = contentInputRef.current;
+      const textarea =
+        node?.tagName === 'TEXTAREA'
+          ? node
+          : node?.querySelector?.('textarea') || node;
+      if (textarea && textarea.style) {
+        textarea.style.height = 'auto';
+        const isStyledBg = selectedBackground && selectedBackground.type !== 'none';
+        const short = textLen < 85 && mediaUrls.length === 0;
+        const bounds = getComposerTextBoxBounds(short, mediaUrls.length > 0, true);
+        const minH = isStyledBg ? 44 : bounds.minHeight;
+        const measuredH = Math.max(minH, textarea.scrollHeight);
+        const clampedH = isStyledBg
+          ? measuredH
+          : Math.min(bounds.maxHeight, measuredH);
+        textarea.style.height = `${clampedH}px`;
+        textarea.style.overflowY =
+          !isStyledBg && measuredH > bounds.maxHeight ? 'auto' : 'hidden';
+        setContentHeight(measuredH);
+      }
+    } catch {}
+  };
+
   const handleContentChange = (val: string) => {
     setContent(val);
-    if (Platform.OS === 'web' && contentInputRef.current) {
-      try {
-        const node = contentInputRef.current;
-        const textarea =
-          node?.tagName === 'TEXTAREA' ? node : node?.querySelector?.('textarea') || node;
-        if (textarea && textarea.style) {
-          textarea.style.height = 'auto';
-          const isStyledBg = selectedBackground && selectedBackground.type !== 'none';
-          const minH = isStyledBg ? 44 : mediaUrls.length > 0 ? 44 : NORMAL_TEXT_MIN_HEIGHT;
-          const newH = Math.max(minH, textarea.scrollHeight);
-          textarea.style.height = `${newH}px`;
-          setContentHeight(newH);
-        }
-      } catch {}
-    }
+    syncWebTextareaHeight(val.length);
   };
 
   // Recalculate content height when photos are added or removed or background changes
   useEffect(() => {
-    if (Platform.OS === 'web' && contentInputRef.current) {
-      try {
-        const node = contentInputRef.current;
-        const textarea =
-          node?.tagName === 'TEXTAREA' ? node : node?.querySelector?.('textarea') || node;
-        if (textarea && textarea.style) {
-          textarea.style.height = 'auto';
-          const isStyledBg = selectedBackground && selectedBackground.type !== 'none';
-          const minH = isStyledBg ? 44 : mediaUrls.length > 0 ? 44 : NORMAL_TEXT_MIN_HEIGHT;
-          const newH = Math.max(minH, textarea.scrollHeight);
-          textarea.style.height = `${newH}px`;
-          setContentHeight(newH);
-        }
-      } catch {}
-    }
+    syncWebTextareaHeight(content.length);
   }, [mediaUrls.length, selectedBackground, content]);
 
   // Auto-focus input when a background is selected
@@ -972,21 +972,23 @@ export function MobileComposerModal() {
             </View>
           )}
 
-          {/* User Identity & Feeling Badge Row */}
-          <View className="flex-row items-center justify-between mb-4">
-            <View className="flex-row items-center gap-2.5">
+          {/* User Identity & Feeling Badge Row + Inline Style Button */}
+          <View className="flex-row items-center justify-between gap-2 mb-4">
+            <View className="flex-row items-center gap-2.5 flex-1 min-w-0">
               <UserAvatar
                 avatarUrl={user?.avatarUrl || (user as any)?.avatar}
                 name={user?.name || 'PeaceTweet User'}
                 size="md"
               />
-              <View>
-                <Text className="text-[15.5px] font-bold text-[#050505] dark:text-[#e4e6eb]">
+              <View className="flex-1 min-w-0">
+                <Text
+                  numberOfLines={1}
+                  className="text-[15.5px] font-bold text-[#050505] dark:text-[#e4e6eb]">
                   {user?.name || 'PeaceTweet User'}
                 </Text>
                 <View className="flex-row items-center gap-1.5 mt-0.5 flex-wrap">
                   {composerGroupContext && !isEditing ? (
-                    <View className="flex-row items-center gap-1 bg-emerald-50 dark:bg-emerald-950/60 px-2 py-0.5 rounded-full border border-emerald-200/60 dark:border-emerald-800/60 max-w-[210px]">
+                    <View className="flex-row items-center gap-1 bg-emerald-50 dark:bg-emerald-950/60 px-2 py-0.5 rounded-full border border-emerald-200/60 dark:border-emerald-800/60 max-w-[190px]">
                       <AppIcon android="groups" size={12} color="#059669" />
                       <Text
                         numberOfLines={1}
@@ -1027,6 +1029,28 @@ export function MobileComposerModal() {
                 </View>
               </View>
             </View>
+
+            {postType === 'TEXT' &&
+              mediaUrls.length === 0 &&
+              !(selectedBackground && selectedBackground.type !== 'none') && (
+                <Pressable
+                  onPress={() => {
+                    Keyboard.dismiss();
+                    setShowBackgroundSheet(true);
+                  }}
+                  className="flex-row items-center gap-1.5 px-2.5 py-1 rounded-full bg-purple-50 dark:bg-purple-950/60 border border-purple-200/80 dark:border-purple-800 active:scale-95 shrink-0"
+                  hitSlop={6}
+                  accessibilityLabel="Choose background style"
+                >
+                  <View className="h-3.5 w-3.5 rounded-full items-center justify-center bg-[#8b5cf6]">
+                    <Text className="text-[9px] font-black text-white leading-none">Aa</Text>
+                  </View>
+                  <Text className="text-[11px] font-bold text-purple-700 dark:text-purple-300">
+                    {locale === 'bn' ? 'স্টাইল' : 'Style'}
+                  </Text>
+                  <AppIcon android="expand_more" ios="chevron.down" size={13} color="#7c3aed" />
+                </Pressable>
+              )}
           </View>
 
           {/* ────────────── MODE 1: REFLECTION / TEXT ────────────── */}
@@ -1043,7 +1067,7 @@ export function MobileComposerModal() {
                       : mediaUrls.length > 0
                       ? 44
                       : NORMAL_TEXT_MIN_HEIGHT,
-                    Math.ceil(h)
+                    Math.ceil(h) + (Platform.OS === 'web' ? 0 : 8)
                   )
                 )
               }

@@ -21,6 +21,20 @@ import {
   resolveImageAspectRatio,
 } from '@/lib/cache/imageRatioCache';
 
+export const COMPOSER_MAX_VISIBLE_LINES = 7;
+
+export function getComposerTextBoxBounds(
+  isShortText: boolean,
+  hasMedia: boolean,
+  isWeb: boolean
+) {
+  const minHeight = hasMedia ? 44 : 80;
+  const lineHeight = isShortText ? 30 : 22;
+  const maxHeight =
+    COMPOSER_MAX_VISIBLE_LINES * lineHeight + (isWeb ? 0 : 10);
+  return { minHeight, maxHeight };
+}
+
 export function ComposerSingleImage({
   uri,
   onRemove,
@@ -133,6 +147,15 @@ export function MobileTextComposer({
   swipeActiveIdx,
   setSwipeActiveIdx,
 }: MobileTextComposerProps) {
+  const isWeb = Platform.OS === 'web';
+  const { minHeight: minNormalHeight, maxHeight: maxNormalHeight } =
+    getComposerTextBoxBounds(isShortText, mediaUrls.length > 0, isWeb);
+  const effectiveNormalHeight = Math.min(
+    maxNormalHeight,
+    Math.max(minNormalHeight, contentHeight)
+  );
+  const isNormalTextOverflowing = contentHeight > maxNormalHeight;
+
   const triggerFocus = () => {
     if (onFocusInput) {
       onFocusInput();
@@ -249,36 +272,14 @@ export function MobileTextComposer({
           </View>
         </Pressable>
       ) : (
-        /* Normal Text Input with Top-Right Style Button + Full-Canvas Tap-to-Focus */
+        /* Normal Text Input + Full-Canvas Tap-to-Focus */
         <View className="w-full flex-1">
-          {mediaUrls.length === 0 && onOpenBackgroundSheet && (
-            <View className="flex-row justify-end mb-1">
-              <Pressable
-                onPress={() => {
-                  Keyboard.dismiss();
-                  onOpenBackgroundSheet();
-                }}
-                className="flex-row items-center gap-1.5 px-2.5 py-1 rounded-full bg-purple-50 dark:bg-purple-950/60 border border-purple-200/80 dark:border-purple-800 active:scale-95"
-                hitSlop={6}
-                accessibilityLabel="Choose background style"
-              >
-                <View className="h-3.5 w-3.5 rounded-full items-center justify-center bg-[#8b5cf6]">
-                  <Text className="text-[9px] font-black text-white leading-none">Aa</Text>
-                </View>
-                <Text className="text-[11px] font-bold text-purple-700 dark:text-purple-300">
-                  {locale === 'bn' ? 'স্টাইল' : 'Style'}
-                </Text>
-                <AppIcon android="expand_more" ios="chevron.down" size={13} color="#7c3aed" />
-              </Pressable>
-            </View>
-          )}
-
           <TextInput
             ref={contentInputRef}
             value={content}
             onChangeText={onChangeContent}
             multiline
-            scrollEnabled={false}
+            scrollEnabled={isNormalTextOverflowing}
             autoFocus={autoFocus}
             showSoftInputOnFocus={true}
             onContentSizeChange={(e) => {
@@ -294,7 +295,9 @@ export function MobileTextComposer({
             }
             placeholderTextColor={theme === 'dark' ? '#6e6e73' : '#8e8e93'}
             style={{
-              minHeight: mediaUrls.length > 0 ? 44 : 80,
+              minHeight: minNormalHeight,
+              maxHeight: maxNormalHeight,
+              height: effectiveNormalHeight,
               fontSize: isShortText ? 22 : 16,
               lineHeight: isShortText ? 30 : 22,
               width: '100%',
@@ -302,11 +305,10 @@ export function MobileTextComposer({
               borderWidth: 0,
               padding: 0,
               margin: 0,
-              ...(Platform.OS === 'web'
+              ...(isWeb
                 ? {
-                    height: Math.max(mediaUrls.length > 0 ? 44 : 80, contentHeight),
                     resize: 'none',
-                    overflow: 'hidden',
+                    overflowY: isNormalTextOverflowing ? 'auto' : 'hidden',
                     boxSizing: 'border-box',
                   }
                 : {}),
@@ -322,7 +324,7 @@ export function MobileTextComposer({
               style={
                 {
                   flex: 1,
-                  minHeight: 160,
+                  minHeight: 40,
                   ...(Platform.OS === 'web' ? { cursor: 'text' } : {}),
                 } as any
               }
