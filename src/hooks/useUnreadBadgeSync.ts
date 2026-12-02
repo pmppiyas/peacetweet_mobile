@@ -224,14 +224,16 @@ export function useUnreadBadgeSync() {
                 : (current.lifetimePoints ?? 0) + payload.pointsDelta,
           });
         }
-        showToast({
-          type: 'success',
-          title: `+${payload.pointsDelta} ${locale === 'bn' ? 'পয়েন্ট!' : 'Points!'}`,
-          message:
-            locale === 'bn'
-              ? payload.titleBn || 'টাস্ক সম্পন্ন হয়েছে'
-              : payload.titleEn || 'Task completed',
-        });
+        if (payload.taskCode !== 'REACT_POST') {
+          showToast({
+            type: 'success',
+            title: `+${payload.pointsDelta} ${locale === 'bn' ? 'পয়েন্ট!' : 'Points!'}`,
+            message:
+              locale === 'bn'
+                ? payload.titleBn || 'টাস্ক সম্পন্ন হয়েছে'
+                : payload.titleEn || 'Task completed',
+          });
+        }
       };
 
       s.on('connect', handleConnect);
