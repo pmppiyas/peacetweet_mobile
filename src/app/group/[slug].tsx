@@ -33,6 +33,7 @@ import {
   groupsApi,
   subscribeToGroupPostCreated,
 } from '@/features/groups/api/groups.api';
+import { GroupInviteModal } from '@/features/groups/components/GroupInviteModal';
 import {
   GroupItem,
   GroupMemberItem,
@@ -103,6 +104,7 @@ export default function GroupDetailScreen() {
   const [drawerSection, setDrawerSection] = useState<'menu' | 'members'>(
     'menu'
   );
+  const [isInviteModalOpen, setIsInviteModalOpen] = useState(false);
   const [slideAnim] = useState(() => new Animated.Value(380));
   const [backdropAnim] = useState(() => new Animated.Value(0));
   const [uploadProgressAnim] = useState(() => new Animated.Value(0));
@@ -312,6 +314,14 @@ export default function GroupDetailScreen() {
         message: `${group.name} — https://www.peacetweet.com/groups/${targetSlug}`,
       });
     } catch {}
+  };
+
+  const handleOpenInvite = () => {
+    if (!isAuthenticated) {
+      router.push('/login');
+      return;
+    }
+    setIsInviteModalOpen(true);
   };
 
   const handleToggleMembership = async () => {
@@ -649,7 +659,33 @@ export default function GroupDetailScreen() {
                 </View>
               </View>
 
-              {hasViewerMembership && !isMember ? (
+              {hasViewerMembership && isMember ? (
+                <Pressable
+                  onPress={handleOpenInvite}
+                  style={{
+                    backgroundColor: isDark
+                      ? 'rgba(8, 102, 255, 0.18)'
+                      : '#e7f1ff',
+                    borderColor: isDark
+                      ? 'rgba(76, 151, 255, 0.35)'
+                      : '#c2dcff',
+                  }}
+                  className="flex-row items-center gap-1.5 px-3.5 py-2 rounded-xl border shrink-0 active:opacity-85"
+                >
+                  <AppIcon
+                    android="person_add"
+                    ios="person.badge.plus"
+                    size={16}
+                    color={isDark ? '#60a5fa' : '#0866FF'}
+                  />
+                  <Text
+                    style={{ color: isDark ? '#60a5fa' : '#0866FF' }}
+                    className="text-[13.5px] font-bold"
+                  >
+                    {locale === 'bn' ? 'আমন্ত্রণ' : 'Invite'}
+                  </Text>
+                </Pressable>
+              ) : hasViewerMembership && !isMember ? (
                 <Pressable
                   onPress={handleToggleMembership}
                   disabled={isActionLoading}
@@ -1157,7 +1193,36 @@ export default function GroupDetailScreen() {
                           </View>
                         </Pressable>
 
-                        {/* 2. Share Group Option */}
+                        {/* 2. Invite Friends Option */}
+                        {(!isPrivate || isMember) && (
+                          <Pressable
+                            onPress={() => {
+                              closeDrawer(() => {
+                                handleOpenInvite();
+                              });
+                            }}
+                            className="flex-row items-center justify-between rounded-xl px-3 py-2.5 active:bg-[#e6e9ef] dark:active:bg-[#3a3b3c]/60"
+                          >
+                            <View className="flex-row items-center gap-3.5 flex-1">
+                              <View className="h-9 w-9 items-center justify-center rounded-full shrink-0 bg-[#0866FF]">
+                                <AppIcon
+                                  android="person_add"
+                                  ios="person.badge.plus"
+                                  size={18}
+                                  weight="bold"
+                                  color="#ffffff"
+                                />
+                              </View>
+                              <Text className="text-[15px] font-semibold text-[#1e2329] dark:text-[#e4e6eb] leading-snug flex-1">
+                                {locale === 'bn'
+                                  ? 'বন্ধুদের আমন্ত্রণ জানান'
+                                  : 'Invite Friends'}
+                              </Text>
+                            </View>
+                          </Pressable>
+                        )}
+
+                        {/* 3. Share Group Option */}
                         <Pressable
                           onPress={() => {
                             closeDrawer(() => {
@@ -1354,6 +1419,13 @@ export default function GroupDetailScreen() {
           </View>
         </RootOverlayPortal>
       ) : null}
+
+      <GroupInviteModal
+        visible={isInviteModalOpen}
+        onClose={() => setIsInviteModalOpen(false)}
+        group={group}
+        members={members}
+      />
     </View>
   );
 }

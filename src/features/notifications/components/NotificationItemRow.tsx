@@ -40,11 +40,21 @@ export function formatNotificationTimeAgo(dateString: string): string {
   }
 }
 
-export function getNotificationBadgeConfig(type: NotificationType): {
+export function getNotificationBadgeConfig(
+  type: NotificationType,
+  entityType?: string | null
+): {
   android: AndroidSymbol;
   ios: SFSymbol;
   bgColor: string;
 } {
+  if (entityType === 'GROUP_INVITE') {
+    return {
+      android: 'groups',
+      ios: 'person.3.fill',
+      bgColor: 'bg-emerald-600',
+    };
+  }
   switch (type) {
     case 'POST_LIKE':
       return {
@@ -108,7 +118,7 @@ export const NotificationItemRow = React.memo(
   }: NotificationItemRowProps) {
     const { theme, locale, setTabSwipeLocked } = useUi();
     const isDark = theme === 'dark';
-    const badge = getNotificationBadgeConfig(item.type);
+    const badge = getNotificationBadgeConfig(item.type, item.entityType);
     const actorName = item.actor?.name || 'Someone';
 
     const [localSelected, setLocalSelected] = useState(isSelected);
@@ -140,6 +150,12 @@ export const NotificationItemRow = React.memo(
     itemRef.current = item;
 
     const displayMessage = (() => {
+      if (item.entityType === 'GROUP_INVITE') {
+        if (locale === 'bn') {
+          return `আপনাকে "${item.title || 'একটি গ্রুপ'}" গ্রুপে যোগ দেওয়ার আমন্ত্রণ জানিয়েছেন।`;
+        }
+        return item.message || `invited you to join "${item.title || 'a group'}".`;
+      }
       if (item.type === 'POST_COMMENT') {
         if (item.message && item.message.toLowerCase().includes('replied')) {
           return 'replied to your comment';

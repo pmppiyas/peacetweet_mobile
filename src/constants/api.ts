@@ -101,6 +101,8 @@ export const API_ENDPOINTS = {
     JOIN: (groupId: string) => `/groups/${groupId}/join`,
     LEAVE: (groupId: string) => `/groups/${groupId}/leave`,
     CANCEL_REQUEST: (groupId: string) => `/groups/${groupId}/join-request`,
+    INVITE: (groupId: string) => `/groups/${groupId}/invite`,
+    SENT_INVITES: (groupId: string) => `/groups/${groupId}/invites/sent`,
   },
   BLOOD: {
     REQUESTS: '/blood/requests',

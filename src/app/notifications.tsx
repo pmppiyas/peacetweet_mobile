@@ -211,7 +211,9 @@ export default function NotificationsScreen() {
         break;
 
       default:
-        if (
+        if (item.entityType === 'GROUP_INVITE' && item.entityId) {
+          router.push(`/group/${item.entityId}` as any);
+        } else if (
           item.entityId &&
           (item.entityType === 'POST' || item.entityType === 'COMMENT')
         ) {

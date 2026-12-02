@@ -154,4 +154,29 @@ export const groupsApi = {
     const res = await apiClient.delete<any>(API_ENDPOINTS.GROUPS.CANCEL_REQUEST(groupId));
     return res?.data?.data || res?.data;
   },
+
+  // Send a group invite notification to a friend
+  inviteToGroup: async (
+    groupId: string,
+    targetUserId: string
+  ): Promise<{
+    invited: boolean;
+    alreadyMember?: boolean;
+    alreadyInvited?: boolean;
+    message?: string;
+  }> => {
+    const res = await apiClient.post<any>(API_ENDPOINTS.GROUPS.INVITE(groupId), {
+      targetUserId,
+    });
+    return res?.data?.data || res?.data || { invited: true };
+  },
+
+  // Get friend IDs with pending unread invites sent by current user for this group
+  getSentGroupInvites: async (groupId: string): Promise<string[]> => {
+    const res = await apiClient.get<any>(
+      API_ENDPOINTS.GROUPS.SENT_INVITES(groupId)
+    );
+    const payload = res?.data?.data || res?.data || {};
+    return Array.isArray(payload.invitedUserIds) ? payload.invitedUserIds : [];
+  },
 };
