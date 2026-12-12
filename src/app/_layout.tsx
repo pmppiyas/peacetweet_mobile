@@ -4,6 +4,7 @@ import {
   Animated,
   BackHandler,
   Easing,
+  Keyboard,
   Platform,
   ScrollView,
   StyleSheet,
@@ -119,7 +120,11 @@ function MainContentSlot({
   );
 }
 
-function AppShell() {
+function AppShell({
+  nativeSplashHidden,
+}: {
+  nativeSplashHidden: boolean;
+}) {
   useUnreadBadgeSync();
   const insets = useSafeAreaInsets();
   const { width: screenWidth } = useWindowDimensions();
@@ -497,10 +502,30 @@ function AppShell() {
         ? Math.max(0, effectiveTopInset - 8)
         : 0;
 
-  // Compact bottom safe area inset persisted across all routes & modals
+  const [isKeyboardVisible, setIsKeyboardVisible] = React.useState(false);
+
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const showSub = Keyboard.addListener('keyboardDidShow', () => {
+      setIsKeyboardVisible(true);
+    });
+    const hideSub = Keyboard.addListener('keyboardDidHide', () => {
+      setIsKeyboardVisible(false);
+    });
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
+
+  // Balanced bottom safe area inset on edge-to-edge Android (collapse when keyboard is open)
   const bottomInsetHeight =
     Platform.OS === 'android'
-      ? Math.max(8, effectiveBottomInset - 17)
+      ? isKeyboardVisible
+        ? 0
+        : effectiveBottomInset > 32
+          ? effectiveBottomInset
+          : Math.max(10, effectiveBottomInset - 8)
       : effectiveBottomInset > 0
         ? Math.max(0, effectiveBottomInset - 8)
         : 0;
@@ -518,7 +543,7 @@ function AppShell() {
           style={isPhotoViewerActive || isDark ? 'light' : 'dark'}
         />
       ) : null}
-      <AppSplashLoader />
+      <AppSplashLoader nativeSplashHidden={nativeSplashHidden} />
 
       {/* Top Safe Area Inset seamlessly matches Navbar / active screen surface */}
       {topInsetHeight > 0 ? (
@@ -714,8 +739,16 @@ function AppShell() {
 }
 
 export default function RootLayout() {
+  const [nativeSplashHidden, setNativeSplashHidden] = React.useState(
+    Platform.OS === 'web'
+  );
+
   useEffect(() => {
-    SplashScreen.hideAsync().catch(() => {});
+    SplashScreen.hideAsync()
+      .catch(() => {})
+      .finally(() => {
+        setNativeSplashHidden(true);
+      });
   }, []);
 
   return (
@@ -723,7 +756,7 @@ export default function RootLayout() {
       <UiProvider>
         <AuthProvider>
           <FeedProvider>
-            <AppShell />
+            <AppShell nativeSplashHidden={nativeSplashHidden} />
           </FeedProvider>
         </AuthProvider>
       </UiProvider>

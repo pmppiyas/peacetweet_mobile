@@ -2,7 +2,11 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Platform, StyleSheet } from 'react-native';
 import { FullPageLoader } from './FullPageLoader';
 
-export function AppSplashLoader() {
+export function AppSplashLoader({
+  nativeSplashHidden = true,
+}: {
+  nativeSplashHidden?: boolean;
+}) {
   const [visible, setVisible] = useState(() => {
     if (Platform.OS === 'web' && typeof document !== 'undefined') {
       // If the HTML pre-hydration #pt-splash-loader is present, we fade IT out directly
@@ -33,8 +37,10 @@ export function AppSplashLoader() {
       }
     }
 
-    const holdDuration = 550;
-    const fadeDuration = 220;
+    if (!nativeSplashHidden) return;
+
+    const holdDuration = 1100;
+    const fadeDuration = 250;
 
     const fadeTimer = setTimeout(() => {
       Animated.timing(fadeAnim, {
@@ -60,7 +66,7 @@ export function AppSplashLoader() {
       clearTimeout(fadeTimer);
       clearTimeout(removeTimer);
     };
-  }, [fadeAnim]);
+  }, [fadeAnim, nativeSplashHidden]);
 
   if (!visible) return null;
 

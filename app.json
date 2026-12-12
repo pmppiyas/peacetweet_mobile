@@ -1,11 +1,14 @@
 {
   "expo": {
-    "name": "peacetweet_mobile",
+    "name": "PeaceTweet",
     "slug": "peacetweet_mobile",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "peacetweetmobile",
+    "scheme": [
+      "peacetweetmobile",
+      "com.googleusercontent.apps.803509046605-d53ctnr3q0lldmisdr3ehq3cn87ok05n"
+    ],
     "userInterfaceStyle": "automatic",
     "ios": {
       "icon": "./assets/expo.icon"
@@ -13,7 +16,7 @@
     "android": {
       "package": "com.peacetweet.app",
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#1565d8",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"

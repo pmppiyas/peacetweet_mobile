@@ -16,7 +16,8 @@
       "env": {
         "EXPO_PUBLIC_BACKEND_URL": "https://api.peacetweet.com/api/v1",
         "EXPO_PUBLIC_SOCKET_URL": "https://api.peacetweet.com",
-        "EXPO_PUBLIC_GOOGLE_CLIENT_ID": "803509046605-pcp35lb4n095du02qe6e7o2grphcsu5f.apps.googleusercontent.com"
+        "EXPO_PUBLIC_GOOGLE_CLIENT_ID": "803509046605-pcp35lb4n095du02qe6e7o2grphcsu5f.apps.googleusercontent.com",
+        "EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID": "803509046605-d53ctnr3q0lldmisdr3ehq3cn87ok05n.apps.googleusercontent.com"
       }
     },
     "production": {
@@ -27,7 +28,8 @@
       "env": {
         "EXPO_PUBLIC_BACKEND_URL": "https://api.peacetweet.com/api/v1",
         "EXPO_PUBLIC_SOCKET_URL": "https://api.peacetweet.com",
-        "EXPO_PUBLIC_GOOGLE_CLIENT_ID": "803509046605-pcp35lb4n095du02qe6e7o2grphcsu5f.apps.googleusercontent.com"
+        "EXPO_PUBLIC_GOOGLE_CLIENT_ID": "803509046605-pcp35lb4n095du02qe6e7o2grphcsu5f.apps.googleusercontent.com",
+        "EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID": "803509046605-d53ctnr3q0lldmisdr3ehq3cn87ok05n.apps.googleusercontent.com"
       }
     }
   },

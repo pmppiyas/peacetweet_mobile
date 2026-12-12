@@ -20,7 +20,7 @@ export function FullPageLoader({ className = '' }: FullPageLoaderProps) {
   const { theme } = useUi();
   const isDark = theme === 'dark';
   const centerLogoSize = width >= 640 ? 96 : 80;
-  const bottomOffset = width >= 640 ? 40 : 32;
+  const bottomOffset = width >= 640 ? 48 : 44;
   const pulseAnim = useRef(new Animated.Value(0.6)).current;
 
   useEffect(() => {
