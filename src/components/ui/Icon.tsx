@@ -57,7 +57,8 @@ export type AndroidSymbol =
   | 'description'
   | 'download'
   | 'file_download'
-  | 'photo_library';
+  | 'photo_library'
+  | 'volume_up';
 
 export interface AppIconProps {
   android: AndroidSymbol;
@@ -815,6 +816,15 @@ export function AppIcon({
           <>
             <Circle cx="12" cy="12" r="10" />
             <Polyline points="9 12 11 14 15 10" />
+          </>
+        );
+
+      case 'volume_up':
+        return (
+          <>
+            <Polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+            <Path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+            <Path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
           </>
         );
 

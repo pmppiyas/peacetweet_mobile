@@ -8,3 +8,45 @@ import { Platform } from 'react-native';
  */
 export const BOTTOM_NAV_CLEARANCE =
   Platform.OS === 'android' ? 47 : Platform.OS === 'ios' ? 50 : 57;
+
+const NON_PROFILE_ROOT_SEGMENTS = new Set([
+  '',
+  'saved',
+  'messages',
+  'message',
+  'notifications',
+  'blood',
+  'friends',
+  'groups',
+  'group',
+  'zakat',
+  'points',
+  'redeem',
+  'purpose',
+  'feedback',
+  'settings',
+  'login',
+  'register',
+  'create',
+  'search',
+  'explore',
+  'post',
+  'duas',
+  'categories',
+  'users',
+  'terms',
+  'privacy',
+  'admin',
+  'auth',
+  'api',
+]);
+
+export function isProfilePathname(pathname: string): boolean {
+  const clean = pathname.replace(/\/$/, '') || '/';
+  if (clean === '/profile' || clean.startsWith('/profile/')) return true;
+  const parts = clean.split('/').filter(Boolean);
+  if (parts.length === 1 && !NON_PROFILE_ROOT_SEGMENTS.has(parts[0].toLowerCase())) {
+    return true;
+  }
+  return false;
+}

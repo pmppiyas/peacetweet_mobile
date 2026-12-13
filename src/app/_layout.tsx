@@ -31,7 +31,10 @@ import { AuthProvider } from '@/providers/AuthProvider';
 import { FeedProvider } from '@/providers/FeedProvider';
 import { Navbar } from '@/components/navigation/Navbar';
 import { MobileNav } from '@/components/navigation/MobileNav';
-import { BOTTOM_NAV_CLEARANCE } from '@/components/navigation/navMetrics';
+import {
+  BOTTOM_NAV_CLEARANCE,
+  isProfilePathname,
+} from '@/components/navigation/navMetrics';
 import { MenuDrawer } from '@/components/navigation/MenuDrawer';
 import { MobileComposerModal } from '@/components/feed/MobileComposerModal';
 import { GlobalPhotoViewerModal } from '@/components/feed/GlobalPhotoViewerModal';
@@ -44,7 +47,12 @@ import SavedScreen from './saved';
 import MessagesScreen from './messages';
 import NotificationsScreen from './notifications';
 
-SplashScreen.preventAutoHideAsync();
+SplashScreen.preventAutoHideAsync().catch(() => {});
+try {
+  SplashScreen.setOptions({ duration: 150, fade: true });
+} catch {}
+
+export { isProfilePathname };
 
 const COLLAPSIBLE_NAV_ROUTES = new Set([
   '/',
@@ -59,48 +67,6 @@ const COLLAPSIBLE_NAV_ROUTES = new Set([
   '/feedback',
   '/messages',
 ]);
-
-const NON_PROFILE_ROOT_SEGMENTS = new Set([
-  '',
-  'saved',
-  'messages',
-  'message',
-  'notifications',
-  'blood',
-  'friends',
-  'groups',
-  'group',
-  'zakat',
-  'points',
-  'redeem',
-  'purpose',
-  'feedback',
-  'settings',
-  'login',
-  'register',
-  'create',
-  'search',
-  'explore',
-  'post',
-  'duas',
-  'categories',
-  'users',
-  'terms',
-  'privacy',
-  'admin',
-  'auth',
-  'api',
-]);
-
-export function isProfilePathname(pathname: string): boolean {
-  const clean = pathname.replace(/\/$/, '') || '/';
-  if (clean === '/profile' || clean.startsWith('/profile/')) return true;
-  const parts = clean.split('/').filter(Boolean);
-  if (parts.length === 1 && !NON_PROFILE_ROOT_SEGMENTS.has(parts[0].toLowerCase())) {
-    return true;
-  }
-  return false;
-}
 
 const TAB_ORDER = ['/', '/saved', '/messages', '/notifications'] as const;
 
@@ -120,11 +86,7 @@ function MainContentSlot({
   );
 }
 
-function AppShell({
-  nativeSplashHidden,
-}: {
-  nativeSplashHidden: boolean;
-}) {
+function AppShell() {
   useUnreadBadgeSync();
   const insets = useSafeAreaInsets();
   const { width: screenWidth } = useWindowDimensions();
@@ -284,6 +246,21 @@ function AppShell({
     !isProfileRoute &&
     !isSettingsProfile &&
     !isTabSwipeLocked;
+
+  const [tabsWarmed, setTabsWarmed] = React.useState(false);
+
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const raf = requestAnimationFrame(() => {
+      timer = setTimeout(() => {
+        setTabsWarmed(true);
+      }, 150);
+    });
+    return () => {
+      cancelAnimationFrame(raf);
+      if (timer) clearTimeout(timer);
+    };
+  }, []);
 
   const [containerWidth, setContainerWidth] = React.useState<number>(0);
   const effectiveWidth =
@@ -530,8 +507,18 @@ function AppShell({
         ? Math.max(0, effectiveBottomInset - 8)
         : 0;
 
+  const splashHiddenRef = useRef(false);
+  const hideSplashOnFirstLayout = () => {
+    if (splashHiddenRef.current) return;
+    splashHiddenRef.current = true;
+    requestAnimationFrame(() => {
+      SplashScreen.hideAsync().catch(() => {});
+    });
+  };
+
   return (
     <View
+      onLayout={hideSplashOnFirstLayout}
       style={{ flex: 1, backgroundColor: canvasColor }}
       className="flex-1 relative">
       <StatusBar
@@ -543,7 +530,7 @@ function AppShell({
           style={isPhotoViewerActive || isDark ? 'light' : 'dark'}
         />
       ) : null}
-      <AppSplashLoader nativeSplashHidden={nativeSplashHidden} />
+      <AppSplashLoader />
 
       {/* Top Safe Area Inset seamlessly matches Navbar / active screen surface */}
       {topInsetHeight > 0 ? (
@@ -619,16 +606,26 @@ function AppShell({
               contentContainerStyle={{ flexGrow: 1 }}
               style={{ flex: 1 }}>
               <View style={{ width: effectiveWidth, flex: 1 }}>
-                <HomeScreen />
+                {tabsWarmed || currentTabIndex === 0 || activeTab === '/' ? (
+                  <HomeScreen />
+                ) : null}
               </View>
               <View style={{ width: effectiveWidth, flex: 1 }}>
-                <SavedScreen />
+                {tabsWarmed || currentTabIndex === 1 || activeTab === '/saved' ? (
+                  <SavedScreen />
+                ) : null}
               </View>
               <View style={{ width: effectiveWidth, flex: 1 }}>
-                <MessagesScreen isTabInstance />
+                {tabsWarmed || currentTabIndex === 2 || activeTab === '/messages' ? (
+                  <MessagesScreen isTabInstance />
+                ) : null}
               </View>
               <View style={{ width: effectiveWidth, flex: 1 }}>
-                <NotificationsScreen />
+                {tabsWarmed ||
+                currentTabIndex === 3 ||
+                activeTab === '/notifications' ? (
+                  <NotificationsScreen />
+                ) : null}
               </View>
             </ScrollView>
           </View>
@@ -717,9 +714,9 @@ function AppShell({
           />
         </Animated.View>
 
-        <MenuDrawer />
-        <MobileComposerModal />
-        <GlobalPhotoViewerModal />
+        {tabsWarmed || isMenuDrawerOpen ? <MenuDrawer /> : null}
+        {tabsWarmed || isComposerModalOpen ? <MobileComposerModal /> : null}
+        {tabsWarmed || activePhotoViewer ? <GlobalPhotoViewerModal /> : null}
       </View>
 
       {/* Bottom Safe Area Inset seamlessly matches MobileNav / active screen surface */}
@@ -739,16 +736,11 @@ function AppShell({
 }
 
 export default function RootLayout() {
-  const [nativeSplashHidden, setNativeSplashHidden] = React.useState(
-    Platform.OS === 'web'
-  );
-
   useEffect(() => {
-    SplashScreen.hideAsync()
-      .catch(() => {})
-      .finally(() => {
-        setNativeSplashHidden(true);
-      });
+    const fallbackTimer = setTimeout(() => {
+      SplashScreen.hideAsync().catch(() => {});
+    }, 500);
+    return () => clearTimeout(fallbackTimer);
   }, []);
 
   return (
@@ -756,7 +748,7 @@ export default function RootLayout() {
       <UiProvider>
         <AuthProvider>
           <FeedProvider>
-            <AppShell nativeSplashHidden={nativeSplashHidden} />
+            <AppShell />
           </FeedProvider>
         </AuthProvider>
       </UiProvider>

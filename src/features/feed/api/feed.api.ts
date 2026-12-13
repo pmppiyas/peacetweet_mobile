@@ -28,8 +28,24 @@ function createEventBus<T>() {
   };
 }
 
+export interface PostStatsSyncPayload {
+  postId: string;
+  reactionCount?: number;
+  commentCount?: number;
+  hasReacted?: boolean;
+}
+
+export interface PostCommentSyncPayload {
+  postId: string;
+  commentCount?: number;
+  comment?: PostComment;
+  deletedIds?: string[];
+}
+
 const postDeletedBus = createEventBus<string>();
 const postUpdatedBus = createEventBus<FeedItem>();
+const postStatsBus = createEventBus<PostStatsSyncPayload>();
+const postCommentSyncBus = createEventBus<PostCommentSyncPayload>();
 
 /** Subscribe to optimistic/confirmed post deletions across all screens. */
 export const subscribeToPostDeleted = postDeletedBus.subscribe;
@@ -39,6 +55,14 @@ export const notifyPostDeleted = postDeletedBus.notify;
 export const subscribeToPostUpdated = postUpdatedBus.subscribe;
 /** Notify all mounted screens when a post is updated. */
 export const notifyPostUpdated = postUpdatedBus.notify;
+/** Subscribe to live reaction/comment count updates across all screens. */
+export const subscribeToPostStatsUpdated = postStatsBus.subscribe;
+/** Notify all mounted screens when reaction/comment counts change. */
+export const notifyPostStatsUpdated = postStatsBus.notify;
+/** Subscribe to incoming/deleted real-time comments for open comment lists. */
+export const subscribeToPostCommentSynced = postCommentSyncBus.subscribe;
+/** Notify open comment lists when a comment is created or deleted via socket. */
+export const notifyPostCommentSynced = postCommentSyncBus.notify;
 
 /** Merge an updated FeedItem into an existing item while preserving valid hydrated relations. */
 export function mergeUpdatedFeedItem(

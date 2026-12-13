@@ -11,6 +11,8 @@ import {
   mergeUpdatedFeedItem,
   notifyPostDeleted,
   notifyPostUpdated,
+  notifyPostStatsUpdated,
+  notifyPostCommentSynced,
 } from '@/features/feed/api/feed.api';
 import {
   CreatePostInput,
@@ -21,6 +23,8 @@ import { chatApi } from '@/features/chat/api/chat.api';
 import { notificationsApi } from '@/features/notifications/api/notifications.api';
 import { CACHE_KEYS, queryCache } from '@/lib/cache/queryCache';
 import { TimeSlot } from '@/types/saved.types';
+import { getAppSocket, initAppSocket } from '@/lib/socket/socket';
+import { soundEffects } from '@/lib/sound/soundEffects';
 import { useAuth } from './AuthProvider';
 
 interface FeedContextType {
@@ -41,7 +45,7 @@ interface FeedContextType {
 const FeedContext = createContext<FeedContextType | undefined>(undefined);
 
 export function FeedProvider({ children }: { children: React.ReactNode }) {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, user } = useAuth();
   const [items, setItems] = useState<FeedItem[]>(
     () => queryCache.get<FeedItem[]>(CACHE_KEYS.FEED_ITEMS) || []
   );
@@ -94,8 +98,10 @@ export function FeedProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     fetchFeed(queryCache.has(CACHE_KEYS.FEED_ITEMS));
 
-    // Pre-warm cache for Saved, Messages, and Notifications tabs when authenticated
-    if (isAuthenticated) {
+    // Pre-warm cache for Saved, Messages, and Notifications tabs after initial UI settles
+    if (!isAuthenticated) return;
+
+    const timer = setTimeout(() => {
       if (!queryCache.has(CACHE_KEYS.SAVED_ITEMS)) {
         bookmarkApi
           .getSavedItems({ timeSlot: 'all', type: 'ALL', limit: 50 })
@@ -123,8 +129,139 @@ export function FeedProvider({ children }: { children: React.ReactNode }) {
           })
           .catch(() => {});
       }
-    }
+    }, 900);
+
+    return () => clearTimeout(timer);
   }, [fetchFeed, isAuthenticated]);
+
+  // Real-time Socket.io sync for post reactions and comments across Feed / Group / Profile / Detail
+  useEffect(() => {
+    const s = initAppSocket() || getAppSocket();
+    if (!s) return;
+
+    const handleReactionUpdated = (payload: {
+      postId: string;
+      reactionCount: number;
+      actorId?: string;
+      hasReacted?: boolean;
+    }) => {
+      if (!payload?.postId || typeof payload.reactionCount !== 'number') return;
+      const isSelf = Boolean(user?.id && payload.actorId === user.id);
+
+      updateFeedState((prev) =>
+        prev.map((item) =>
+          item.id === payload.postId
+            ? {
+                ...item,
+                ...(isSelf && typeof payload.hasReacted === 'boolean'
+                  ? {
+                      viewer: {
+                        ...item.viewer,
+                        hasReacted: payload.hasReacted,
+                      },
+                    }
+                  : {}),
+                stats: {
+                  ...item.stats,
+                  reactionCount: payload.reactionCount,
+                },
+              }
+            : item
+        )
+      );
+
+      notifyPostStatsUpdated({
+        postId: payload.postId,
+        reactionCount: payload.reactionCount,
+        ...(isSelf && typeof payload.hasReacted === 'boolean'
+          ? { hasReacted: payload.hasReacted }
+          : {}),
+      });
+    };
+
+    const handleCommentCreated = (payload: {
+      postId: string;
+      commentCount: number;
+      comment?: any;
+    }) => {
+      if (!payload?.postId) return;
+      if (typeof payload.commentCount === 'number') {
+        updateFeedState((prev) =>
+          prev.map((item) =>
+            item.id === payload.postId
+              ? {
+                  ...item,
+                  stats: {
+                    ...item.stats,
+                    commentCount: payload.commentCount,
+                  },
+                }
+              : item
+          )
+        );
+        notifyPostStatsUpdated({
+          postId: payload.postId,
+          commentCount: payload.commentCount,
+        });
+      }
+      notifyPostCommentSynced({
+        postId: payload.postId,
+        commentCount: payload.commentCount,
+        comment: payload.comment,
+      });
+    };
+
+    const handleCommentDeleted = (payload: {
+      postId: string;
+      commentCount: number;
+      commentId: string;
+      deletedIds?: string[];
+    }) => {
+      if (!payload?.postId) return;
+      if (typeof payload.commentCount === 'number') {
+        updateFeedState((prev) =>
+          prev.map((item) =>
+            item.id === payload.postId
+              ? {
+                  ...item,
+                  stats: {
+                    ...item.stats,
+                    commentCount: payload.commentCount,
+                  },
+                }
+              : item
+          )
+        );
+        notifyPostStatsUpdated({
+          postId: payload.postId,
+          commentCount: payload.commentCount,
+        });
+      }
+      const deletedIds =
+        payload.deletedIds && payload.deletedIds.length > 0
+          ? payload.deletedIds
+          : payload.commentId
+            ? [payload.commentId]
+            : [];
+      if (deletedIds.length > 0) {
+        notifyPostCommentSynced({
+          postId: payload.postId,
+          commentCount: payload.commentCount,
+          deletedIds,
+        });
+      }
+    };
+
+    s.on('post:reaction_updated', handleReactionUpdated);
+    s.on('post:comment_created', handleCommentCreated);
+    s.on('post:comment_deleted', handleCommentDeleted);
+
+    return () => {
+      s.off('post:reaction_updated', handleReactionUpdated);
+      s.off('post:comment_created', handleCommentCreated);
+      s.off('post:comment_deleted', handleCommentDeleted);
+    };
+  }, [isAuthenticated, user?.id, updateFeedState]);
 
   const refreshFeed = useCallback(async () => {
     setIsRefreshing(true);
@@ -135,14 +272,15 @@ export function FeedProvider({ children }: { children: React.ReactNode }) {
     async (input: CreatePostInput): Promise<FeedItem> => {
       const res = await feedApi.createPost(input);
       const created = ((res as any)?.data ?? res) as FeedItem;
+      soundEffects.playPost();
       if (created && created.id) {
-        setItems((prev) => [created, ...prev]);
+        updateFeedState((prev) => [created, ...prev.filter((p) => p.id !== created.id)]);
       } else {
         await fetchFeed(true);
       }
       return created;
     },
-    [fetchFeed]
+    [fetchFeed, updateFeedState]
   );
 
   const toggleReaction = useCallback(
@@ -152,28 +290,41 @@ export function FeedProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
-      // Optimistic update
-      setItems((prev) =>
-        prev.map((item) =>
-          item.id === postId
-            ? {
-                ...item,
-                viewer: {
-                  ...item.viewer,
-                  hasReacted: !currentlyReacted,
-                },
-                stats: {
-                  ...item.stats,
-                  reactionCount: Math.max(
-                    0,
-                    (item.stats?.reactionCount || 0) +
-                      (currentlyReacted ? -1 : 1)
-                  ),
-                },
-              }
-            : item
-        )
+      if (!currentlyReacted) {
+        soundEffects.playReaction();
+      }
+
+      const nextReacted = !currentlyReacted;
+      let optimisticCount = 0;
+
+      // Optimistic update (writes to state + queryCache + broadcasts to other screens)
+      updateFeedState((prev) =>
+        prev.map((item) => {
+          if (item.id !== postId) return item;
+          optimisticCount = Math.max(
+            0,
+            (item.stats?.reactionCount || 0) + (currentlyReacted ? -1 : 1)
+          );
+          return {
+            ...item,
+            viewer: {
+              ...item.viewer,
+              hasReacted: nextReacted,
+            },
+            stats: {
+              ...item.stats,
+              reactionCount: optimisticCount,
+            },
+          };
+        })
       );
+      if (optimisticCount > 0 || currentlyReacted) {
+        notifyPostStatsUpdated({
+          postId,
+          hasReacted: nextReacted,
+          reactionCount: optimisticCount,
+        });
+      }
 
       try {
         const res = currentlyReacted
@@ -181,7 +332,7 @@ export function FeedProvider({ children }: { children: React.ReactNode }) {
           : await feedApi.reactToPost(postId);
         const payload = (res as any)?.data ?? res;
         if (payload && typeof payload.reactionCount === 'number') {
-          setItems((prev) =>
+          updateFeedState((prev) =>
             prev.map((item) =>
               item.id === postId
                 ? {
@@ -198,13 +349,18 @@ export function FeedProvider({ children }: { children: React.ReactNode }) {
                 : item
             )
           );
+          notifyPostStatsUpdated({
+            postId,
+            hasReacted: Boolean(payload.hasReacted),
+            reactionCount: payload.reactionCount,
+          });
         }
       } catch {
         // Revert on error
         await fetchFeed(true);
       }
     },
-    [isAuthenticated, fetchFeed]
+    [isAuthenticated, fetchFeed, updateFeedState]
   );
 
   const toggleSave = useCallback(
@@ -214,8 +370,12 @@ export function FeedProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
+      if (!currentlySaved) {
+        soundEffects.playSave();
+      }
+
       // Optimistic update
-      setItems((prev) =>
+      updateFeedState((prev) =>
         prev.map((item) =>
           item.id === postId
             ? {
@@ -246,7 +406,7 @@ export function FeedProvider({ children }: { children: React.ReactNode }) {
         await fetchFeed(true);
       }
     },
-    [isAuthenticated, fetchFeed]
+    [isAuthenticated, fetchFeed, updateFeedState]
   );
 
   const updatePostTimeSlot = useCallback(
@@ -319,6 +479,7 @@ export function FeedProvider({ children }: { children: React.ReactNode }) {
   );
 
   const deletePost = useCallback(async (postId: string) => {
+    soundEffects.playDelete();
     updateFeedState((prev) => prev.filter((item) => item.id !== postId));
     queryCache.invalidate(`post:detail:${postId}`);
     notifyPostDeleted(postId);
@@ -329,21 +490,25 @@ export function FeedProvider({ children }: { children: React.ReactNode }) {
     }
   }, [fetchFeed, updateFeedState]);
 
-  const updateCommentCount = useCallback((postId: string, count: number) => {
-    setItems((prev) =>
-      prev.map((item) =>
-        item.id === postId
-          ? {
-              ...item,
-              stats: {
-                ...item.stats,
-                commentCount: count,
-              },
-            }
-          : item
-      )
-    );
-  }, []);
+  const updateCommentCount = useCallback(
+    (postId: string, count: number) => {
+      updateFeedState((prev) =>
+        prev.map((item) =>
+          item.id === postId
+            ? {
+                ...item,
+                stats: {
+                  ...item.stats,
+                  commentCount: count,
+                },
+              }
+            : item
+        )
+      );
+      notifyPostStatsUpdated({ postId, commentCount: count });
+    },
+    [updateFeedState]
+  );
 
   return (
     <FeedContext.Provider

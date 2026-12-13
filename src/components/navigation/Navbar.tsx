@@ -11,7 +11,7 @@ import {
   Keyboard,
 } from 'react-native';
 import { router, usePathname } from 'expo-router';
-import { isProfilePathname } from '@/app/_layout';
+import { isProfilePathname } from '@/components/navigation/navMetrics';
 import { useUi } from '@/providers/UiProvider';
 import { useAuth } from '@/providers/AuthProvider';
 import { searchApi } from '@/features/search/api/search.api';

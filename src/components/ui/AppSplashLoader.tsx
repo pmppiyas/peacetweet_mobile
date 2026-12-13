@@ -2,13 +2,11 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Platform, StyleSheet } from 'react-native';
 import { FullPageLoader } from './FullPageLoader';
 
-export function AppSplashLoader({
-  nativeSplashHidden = true,
-}: {
-  nativeSplashHidden?: boolean;
-}) {
+export function AppSplashLoader() {
   const [visible, setVisible] = useState(() => {
-    if (Platform.OS === 'web' && typeof document !== 'undefined') {
+    // Native Android/iOS already shows the branded OS splash screen; only web needs the JS loader.
+    if (Platform.OS !== 'web') return false;
+    if (typeof document !== 'undefined') {
       // If the HTML pre-hydration #pt-splash-loader is present, we fade IT out directly
       // without mounting a duplicate React loader.
       return !Boolean(document.getElementById('pt-splash-loader'));
@@ -18,7 +16,9 @@ export function AppSplashLoader({
   const fadeAnim = useRef(new Animated.Value(1)).current;
 
   useEffect(() => {
-    if (Platform.OS === 'web' && typeof document !== 'undefined') {
+    if (Platform.OS !== 'web') return;
+
+    if (typeof document !== 'undefined') {
       const htmlLoader = document.getElementById('pt-splash-loader');
       if (htmlLoader) {
         const fadeTimer = setTimeout(() => {
@@ -37,10 +37,8 @@ export function AppSplashLoader({
       }
     }
 
-    if (!nativeSplashHidden) return;
-
-    const holdDuration = 1100;
-    const fadeDuration = 250;
+    const holdDuration = 450;
+    const fadeDuration = 220;
 
     const fadeTimer = setTimeout(() => {
       Animated.timing(fadeAnim, {
@@ -66,7 +64,7 @@ export function AppSplashLoader({
       clearTimeout(fadeTimer);
       clearTimeout(removeTimer);
     };
-  }, [fadeAnim, nativeSplashHidden]);
+  }, [fadeAnim]);
 
   if (!visible) return null;
 

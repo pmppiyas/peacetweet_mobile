@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { feedApi } from '@/features/feed/api/feed.api';
+import { feedApi, subscribeToPostCommentSynced } from '@/features/feed/api/feed.api';
 import { PostComment } from '@/features/feed/types/feed.types';
 import {
   insertOptimisticComment,
@@ -7,6 +7,7 @@ import {
   resolveOptimisticComment,
 } from '@/features/feed/components/CommentsBottomSheetModal';
 import { CACHE_KEYS, queryCache } from '@/lib/cache/queryCache';
+import { soundEffects } from '@/lib/sound/soundEffects';
 import { useAuth } from '@/providers/AuthProvider';
 import { useFeed } from '@/providers/FeedProvider';
 
@@ -114,11 +115,42 @@ export function usePostComments(postId: string | null | undefined) {
     setCommentTextState(draftTextMap.get(validPostId) || '');
     setIsLoadingComments(false);
 
-    return subscribeComments(validPostId, (next) => {
+    const unsubComments = subscribeComments(validPostId, (next) => {
       if (activePostIdRef.current === validPostId) {
         setCommentsState(next);
       }
     });
+
+    const unsubSocket = subscribeToPostCommentSynced((payload) => {
+      if (payload.postId !== validPostId) return;
+      if (payload.deletedIds && payload.deletedIds.length > 0) {
+        const deletedSet = new Set(payload.deletedIds);
+        writeCommentsCache(validPostId, (prev) => {
+          let next = prev;
+          deletedSet.forEach((id) => {
+            next = removeOptimisticComment(next, id);
+          });
+          return next;
+        });
+        return;
+      }
+      if (payload.comment?.id) {
+        writeCommentsCache(validPostId, (prev) => {
+          const exists = prev.some(
+            (c) =>
+              c.id === payload.comment!.id ||
+              (c.replies || []).some((r) => r.id === payload.comment!.id)
+          );
+          if (exists) return prev;
+          return insertOptimisticComment(prev, payload.comment!);
+        });
+      }
+    });
+
+    return () => {
+      unsubComments();
+      unsubSocket();
+    };
   }, [validPostId]);
 
   const setCommentText = useCallback(
@@ -246,6 +278,7 @@ export function usePostComments(postId: string | null | undefined) {
       };
 
       lastMutationAtMap.set(targetId, Date.now());
+      soundEffects.playPost();
       setCommentText('');
       writeCommentsCache(targetId, (prev) =>
         insertOptimisticComment(prev, optimisticComment)

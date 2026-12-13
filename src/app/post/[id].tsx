@@ -17,7 +17,10 @@ import Svg, { Path, Circle } from 'react-native-svg';
 import { useAuth } from '@/providers/AuthProvider';
 import { useFeed } from '@/providers/FeedProvider';
 import { useUi } from '@/providers/UiProvider';
-import { feedApi } from '@/features/feed/api/feed.api';
+import {
+  feedApi,
+  subscribeToPostStatsUpdated,
+} from '@/features/feed/api/feed.api';
 import { FeedItem, PostComment } from '@/features/feed/types/feed.types';
 import { normalizeMediaUrl } from '@/features/uploads/api/uploads.api';
 import { queryCache } from '@/lib/cache/queryCache';
@@ -411,6 +414,23 @@ export default function PostPhotoViewerScreen() {
   useEffect(() => {
     loadPost();
   }, [loadPost]);
+
+  useEffect(() => {
+    const targetId = resolvedCommentPostId || postId;
+    if (!targetId) return;
+    return subscribeToPostStatsUpdated((sync) => {
+      if (sync.postId !== targetId) return;
+      if (typeof sync.reactionCount === 'number') {
+        setReactionCount(sync.reactionCount);
+      }
+      if (typeof sync.commentCount === 'number') {
+        setCommentCount(sync.commentCount);
+      }
+      if (typeof sync.hasReacted === 'boolean') {
+        setHasReacted(sync.hasReacted);
+      }
+    });
+  }, [resolvedCommentPostId, postId]);
 
   // Load comments when comment button is pressed
   const handleOpenComments = () => {

@@ -28,6 +28,7 @@ import {
   mergeUpdatedFeedItem,
   subscribeToPostDeleted,
   subscribeToPostUpdated,
+  subscribeToPostStatsUpdated,
 } from '@/features/feed/api/feed.api';
 import {
   groupsApi,
@@ -450,9 +451,33 @@ export default function GroupDetailScreen() {
         )
       );
     });
+    const unsubStats = subscribeToPostStatsUpdated((sync) => {
+      setPosts((prev) =>
+        prev.map((p) =>
+          p.id === sync.postId
+            ? {
+                ...p,
+                ...(typeof sync.hasReacted === 'boolean'
+                  ? { viewer: { ...p.viewer, hasReacted: sync.hasReacted } }
+                  : {}),
+                stats: {
+                  ...p.stats,
+                  ...(typeof sync.reactionCount === 'number'
+                    ? { reactionCount: sync.reactionCount }
+                    : {}),
+                  ...(typeof sync.commentCount === 'number'
+                    ? { commentCount: sync.commentCount }
+                    : {}),
+                },
+              }
+            : p
+        )
+      );
+    });
     return () => {
       unsubDelete();
       unsubUpdate();
+      unsubStats();
     };
   }, []);
 

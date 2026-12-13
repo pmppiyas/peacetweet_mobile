@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Text, Pressable, ActivityIndicator } from 'react-native';
 import { router, usePathname } from 'expo-router';
-import { isProfilePathname } from '@/app/_layout';
+import { isProfilePathname } from '@/components/navigation/navMetrics';
 import { useUi } from '@/providers/UiProvider';
 import { useAuth } from '@/providers/AuthProvider';
 import { AppIcon, type AndroidSymbol } from '@/components/ui/Icon';

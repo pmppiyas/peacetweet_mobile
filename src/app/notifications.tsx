@@ -161,12 +161,26 @@ export default function NotificationsScreen() {
     hasAutoMarked.current = false;
     loadNotifications(queryCache.has(CACHE_KEYS.NOTIFICATIONS_LIST));
 
-    if (!isAuthenticated) return;
+    const unsubCache = queryCache.subscribe<NotificationItem[]>(
+      CACHE_KEYS.NOTIFICATIONS_LIST,
+      (nextList) => {
+        if (Array.isArray(nextList)) {
+          setNotificationsState(nextList);
+        }
+      }
+    );
+
+    if (!isAuthenticated) {
+      return () => unsubCache();
+    }
     const interval = setInterval(() => {
       loadNotifications(true);
     }, 12000);
 
-    return () => clearInterval(interval);
+    return () => {
+      unsubCache();
+      clearInterval(interval);
+    };
   }, [loadNotifications, isAuthenticated]);
 
   const handleNotificationPress = async (item: NotificationItem) => {

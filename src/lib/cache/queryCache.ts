@@ -5,8 +5,21 @@ interface CacheEntry<T = any> {
   updatedAt: number;
 }
 
+type CacheListener<T = any> = (data: T | undefined) => void;
+
 const memoryCache = new Map<string, CacheEntry>();
+const cacheListeners = new Map<string, Set<CacheListener>>();
 const STORAGE_PREFIX = 'pt_cache_';
+
+function notifyCacheListeners(key: string, data: any): void {
+  const set = cacheListeners.get(key);
+  if (!set) return;
+  set.forEach((fn) => {
+    try {
+      fn(data);
+    } catch {}
+  });
+}
 
 export const CACHE_KEYS = {
   FEED_ITEMS: 'feed:items',
@@ -56,6 +69,8 @@ export const queryCache = {
         appStorage.setItem(`${STORAGE_PREFIX}${key}`, JSON.stringify(entry));
       } catch {}
     }
+
+    notifyCacheListeners(key, data);
   },
 
   invalidate(key: string): void {
@@ -63,6 +78,22 @@ export const queryCache = {
     try {
       appStorage.removeItem(`${STORAGE_PREFIX}${key}`);
     } catch {}
+    notifyCacheListeners(key, undefined);
+  },
+
+  subscribe<T>(key: string, listener: CacheListener<T>): () => void {
+    let set = cacheListeners.get(key);
+    if (!set) {
+      set = new Set();
+      cacheListeners.set(key, set);
+    }
+    set.add(listener);
+    return () => {
+      set?.delete(listener);
+      if (set && set.size === 0) {
+        cacheListeners.delete(key);
+      }
+    };
   },
 
   clearAll(): void {

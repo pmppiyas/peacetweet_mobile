@@ -23,15 +23,17 @@ import { AppIcon } from '@/components/ui/Icon';
 import { UserAvatar } from '@/components/ui/UserAvatar';
 import { authApi } from '@/features/auth/api/auth.api';
 import { BOTTOM_NAV_CLEARANCE } from '@/components/navigation/navMetrics';
+import { soundEffects } from '@/lib/sound/soundEffects';
 
 export default function SettingsScreen() {
   const { locale, setLocale, theme, toggleTheme } = useUi();
   const { user, isAuthenticated, logout, setUser } = useAuth();
   const isDark = theme === 'dark';
 
-  // Notification toggles
+  // Notification & sound toggles
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
   const [bloodAlertsEnabled, setBloodAlertsEnabled] = useState(true);
+  const [soundEnabled, setSoundEnabled] = useState(() => soundEffects.isEnabled());
 
   // Change Password Modal states
   const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false);
@@ -591,7 +593,10 @@ export default function SettingsScreen() {
               />
             </View>
 
-            <View className="flex-row items-center justify-between px-3.5 py-3.5">
+            <View
+              style={rowDividerStyle}
+              className="flex-row items-center justify-between px-3.5 py-3.5 border-b"
+            >
               <View className="flex-row items-center gap-3 flex-1 pr-3">
                 <View className="h-10 w-10 rounded-xl bg-rose-50 dark:bg-rose-950/60 items-center justify-center shrink-0">
                   <AppIcon android="water_drop" size={20} color="#e11d48" />
@@ -613,6 +618,34 @@ export default function SettingsScreen() {
                 value={bloodAlertsEnabled}
                 onValueChange={setBloodAlertsEnabled}
                 trackColor={{ false: '#d1d5db', true: '#e11d48' }}
+                thumbColor="#ffffff"
+              />
+            </View>
+
+            <View className="flex-row items-center justify-between px-3.5 py-3.5">
+              <View className="flex-row items-center gap-3 flex-1 pr-3">
+                <View className="h-10 w-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 items-center justify-center shrink-0">
+                  <AppIcon android="volume_up" size={20} color="#059669" />
+                </View>
+                <View className="flex-1 min-w-0">
+                  <Text className="text-base font-semibold text-[#050505] dark:text-[#e4e6eb] leading-tight">
+                    {locale === 'bn' ? 'অ্যাপ সাউন্ড ইফেক্ট' : 'App Sound Effects'}
+                  </Text>
+                  <Text className="text-[13.5px] text-[#65676b] dark:text-[#b0b3b8] mt-0.5">
+                    {locale === 'bn'
+                      ? 'রিঅ্যাকশন, মেসেজ ও নোটিফিকেশন সাউন্ড'
+                      : 'Sounds for reactions, messages & alerts'}
+                  </Text>
+                </View>
+              </View>
+              <Switch
+                value={soundEnabled}
+                onValueChange={(next) => {
+                  soundEffects.setSoundEnabled(next);
+                  setSoundEnabled(next);
+                  if (next) soundEffects.playTab();
+                }}
+                trackColor={{ false: '#d1d5db', true: '#059669' }}
                 thumbColor="#ffffff"
               />
             </View>

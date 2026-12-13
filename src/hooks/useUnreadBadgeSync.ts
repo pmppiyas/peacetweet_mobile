@@ -7,6 +7,7 @@ import { chatApi } from '@/features/chat/api/chat.api';
 import { initAppSocket, getAppSocket, pauseAppSocket } from '@/lib/socket/socket';
 import { queryCache, CACHE_KEYS } from '@/lib/cache/queryCache';
 import { sessionStorage } from '@/lib/storage/secureStorage';
+import { soundEffects } from '@/lib/sound/soundEffects';
 
 export function useUnreadBadgeSync() {
   const { user, isAuthenticated, setUser } = useAuth();
@@ -27,6 +28,7 @@ export function useUnreadBadgeSync() {
   currentUserIdRef.current = user?.id || sessionStorage.getUser()?.id;
 
   const fetchDebounceTimerRef = useRef<any>(null);
+  const seenNotifIdsRef = useRef<Set<string>>(new Set());
 
   const fetchNotificationsUnread = useCallback(() => {
     notificationsApi
@@ -121,9 +123,40 @@ export function useUnreadBadgeSync() {
         s.emit('users:get_online');
       }
 
-      const handleNotifReceived = () => {
+      const handleNotifReceived = (notification: any) => {
+        const notifId = notification?.id;
+        if (notifId) {
+          if (seenNotifIdsRef.current.has(notifId)) return;
+          seenNotifIdsRef.current.add(notifId);
+          if (seenNotifIdsRef.current.size > 100) {
+            const first = seenNotifIdsRef.current.values().next().value;
+            if (first) seenNotifIdsRef.current.delete(first);
+          }
+        }
+
+        soundEffects.playNotification();
+
+        if (notification && notification.id) {
+          const prevList =
+            queryCache.get<any[]>(CACHE_KEYS.NOTIFICATIONS_LIST) || [];
+          if (!prevList.some((n) => n.id === notification.id)) {
+            queryCache.set(CACHE_KEYS.NOTIFICATIONS_LIST, [
+              notification,
+              ...prevList,
+            ]);
+          }
+        }
+
+        setUnreadNotificationsCount((prev) => prev + 1);
         fetchNotificationsUnread();
-        queryCache.invalidate(CACHE_KEYS.NOTIFICATIONS_LIST);
+        notificationsApi
+          .getNotifications({ page: 1, limit: 40 })
+          .then((res) => {
+            if (Array.isArray(res?.data)) {
+              queryCache.set(CACHE_KEYS.NOTIFICATIONS_LIST, res.data);
+            }
+          })
+          .catch(() => {});
       };
 
       const handleNotifCount = (payload: any) => {
@@ -158,6 +191,8 @@ export function useUnreadBadgeSync() {
           return;
         }
 
+        soundEffects.playMessage();
+
         // Acknowledge receipt/delivery to sender
         if (senderId && msg?.conversationId) {
           s.emit('message:delivered', {
@@ -188,6 +223,8 @@ export function useUnreadBadgeSync() {
         if (myId && senderId && senderId === myId) {
           return;
         }
+
+        soundEffects.playMessage();
 
         // If actively viewing this conversation, message is already read
         if (
