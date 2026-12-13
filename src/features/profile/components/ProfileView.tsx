@@ -1564,7 +1564,6 @@ export function ProfileView({
                         color="#65676B"
                       />
                       <Text className="text-[15px] sm:text-[15.5px] text-[#050505] dark:text-[#e4e6eb]">
-                        {locale === 'bn' ? 'ইউজারনেম: ' : 'Username: '}
                         <Text className="font-bold">
                           @{displayUser.username}
                         </Text>

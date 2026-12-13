@@ -11,10 +11,18 @@ import {
   PanResponder,
   useWindowDimensions,
 } from 'react-native';
+import { router } from 'expo-router';
 import { useUi } from '@/providers/UiProvider';
+import { useAuth } from '@/providers/AuthProvider';
 import { AppIcon } from '@/components/ui/Icon';
 import { FeedItem } from '../types/feed.types';
-import { feedApi } from '../api/feed.api';
+import {
+  SUPPORT_EMAIL,
+  buildSupportPlainText,
+  openSupportEmail,
+  recordFeedbackSilently,
+  sendSupportDirectMessage,
+} from '@/lib/utils/supportDispatch';
 
 export interface ReportPostModalProps {
   visible: boolean;
@@ -43,13 +51,14 @@ const REPORT_REASONS = [
 ];
 
 export function ReportPostModal({ visible, onClose, post }: ReportPostModalProps) {
-  const { locale, theme } = useUi();
+  const { locale, theme, showToast } = useUi();
+  const { user, isAuthenticated } = useAuth();
   const isDark = theme === 'dark';
   const { height: windowHeight } = useWindowDimensions();
 
   const [selectedReason, setSelectedReason] = useState<string>('SPAM');
   const [details, setDetails] = useState('');
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [sendingMode, setSendingMode] = useState<'dm' | 'email' | null>(null);
   const [isSuccess, setIsSuccess] = useState(false);
 
   const fullHeight = windowHeight || 550;
@@ -153,18 +162,92 @@ export function ReportPostModal({ visible, onClose, post }: ReportPostModalProps
     })
   ).current;
 
-  const handleSubmit = async () => {
-    setIsSubmitting(true);
+  const buildReportPayload = () => {
+    const reasonObj = REPORT_REASONS.find((r) => r.id === selectedReason);
+    const reasonLabel =
+      (locale === 'bn' ? reasonObj?.labelBn : reasonObj?.labelEn) || selectedReason;
+    const reportSubject = `Post Report: ${reasonLabel} (${post.id})`;
+    const bodyMessage =
+      details.trim() ||
+      (locale === 'bn'
+        ? `পোস্টটি "${reasonLabel}" কারণে রিপোর্ট করা হয়েছে।`
+        : `Reported this post for: ${reasonLabel}.`);
+
+    const plainText = buildSupportPlainText({
+      subject: reportSubject,
+      message: bodyMessage,
+      categoryLabel: `Report (${reasonLabel})`,
+      senderName: user?.name || undefined,
+      senderUsername: user?.username || undefined,
+      senderEmail: user?.email || undefined,
+      postId: post.id,
+      postAuthorName: post.author?.name || undefined,
+      postAuthorUsername: post.author?.username || undefined,
+    });
+
+    return { reportSubject, plainText };
+  };
+
+  const handleSubmit = async (mode: 'dm' | 'email') => {
+    if (mode === 'dm' && !isAuthenticated) {
+      showToast?.({
+        message:
+          locale === 'bn'
+            ? 'ডাইরেক্ট মেসেজে রিপোর্ট পাঠাতে অনুগ্রহ করে লগইন করুন।'
+            : 'Please log in to report via direct message.',
+        type: 'info',
+      });
+      closeWithSlideDown();
+      router.push('/login');
+      return;
+    }
+
+    const { reportSubject, plainText } = buildReportPayload();
+    setSendingMode(mode);
     try {
-      await feedApi.reportPost(post.id, selectedReason, details.trim());
+      void recordFeedbackSilently({
+        name: user?.name,
+        email: user?.email,
+        type: 'CONTENT',
+        subject: reportSubject,
+        description: plainText,
+      });
+
+      if (mode === 'dm') {
+        await sendSupportDirectMessage({
+          plainText,
+          currentUser: user,
+        });
+      } else {
+        await openSupportEmail({
+          subject: reportSubject,
+          plainText,
+        });
+      }
+
       setIsSuccess(true);
       setTimeout(() => {
         closeWithSlideDown();
-      }, 1600);
-    } catch {
-      closeWithSlideDown();
+      }, 1500);
+    } catch (err: any) {
+      const errCode = err?.message;
+      showToast?.({
+        message:
+          mode === 'dm'
+            ? errCode === 'SELF_ACCOUNT'
+              ? locale === 'bn'
+                ? 'অফিসিয়াল অ্যাকাউন্ট থেকে নিজেকে মেসেজ পাঠানো যাবে না; ইমেইল ব্যবহার করুন।'
+                : 'Cannot message your own official account; please use Email.'
+              : locale === 'bn'
+                ? 'মেসেজে রিপোর্ট পাঠানো যায়নি। ইমেইল দিয়ে চেষ্টা করুন।'
+                : 'Could not send report via message. Please try Email.'
+            : locale === 'bn'
+              ? `ইমেইল অ্যাপ খোলা যায়নি (${SUPPORT_EMAIL})।`
+              : `Could not open email app (${SUPPORT_EMAIL}).`,
+        type: 'error',
+      });
     } finally {
-      setIsSubmitting(false);
+      setSendingMode(null);
     }
   };
 
@@ -359,25 +442,73 @@ export function ReportPostModal({ visible, onClose, post }: ReportPostModalProps
                   className="w-full bg-[#f8f9fa] dark:bg-[#18191a] p-3 rounded-xl border border-[#e4e6eb] dark:border-[#393a3b] mb-4"
                 />
 
-                {/* Action buttons */}
-                <View className="flex-row items-center justify-end gap-2.5">
-                  <Pressable
-                    onPress={closeWithSlideDown}
-                    className="px-4 py-2 rounded-xl bg-gray-100 dark:bg-gray-800 active:opacity-75">
-                    <Text className="text-xs font-semibold text-gray-700 dark:text-gray-300">
-                      {locale === 'bn' ? 'বাতিল' : 'Cancel'}
-                    </Text>
-                  </Pressable>
+                {/* Action buttons: Direct Message or Email + Cancel */}
+                <View className="gap-2.5">
+                  <View className="flex-row items-center gap-2.5">
+                    <Pressable
+                      disabled={sendingMode !== null}
+                      onPress={() => handleSubmit('dm')}
+                      style={{
+                        backgroundColor: isDark
+                          ? 'rgba(8, 102, 255, 0.22)'
+                          : '#e8f1ff',
+                        borderColor: isDark
+                          ? 'rgba(69, 153, 255, 0.45)'
+                          : '#bfd8ff',
+                      }}
+                      className="flex-1 py-2.5 px-3 rounded-xl border flex-row items-center justify-center gap-1.5 active:opacity-80">
+                      {sendingMode === 'dm' ? (
+                        <ActivityIndicator size="small" color="#0866FF" />
+                      ) : (
+                        <AppIcon
+                          android="chat_bubble"
+                          ios="bubble.left.fill"
+                          size={15}
+                          color={isDark ? '#60a5fa' : '#0866FF'}
+                        />
+                      )}
+                      <Text
+                        className="text-xs font-bold"
+                        style={{ color: isDark ? '#60a5fa' : '#0866FF' }}>
+                        {locale === 'bn' ? 'ডাইরেক্ট মেসেজ' : 'Direct Message'}
+                      </Text>
+                    </Pressable>
+
+                    <Pressable
+                      disabled={sendingMode !== null}
+                      onPress={() => handleSubmit('email')}
+                      style={{
+                        backgroundColor: isDark
+                          ? 'rgba(13, 148, 136, 0.2)'
+                          : '#ecfdf5',
+                        borderColor: isDark
+                          ? 'rgba(45, 212, 191, 0.4)'
+                          : '#a7f3d0',
+                      }}
+                      className="flex-1 py-2.5 px-3 rounded-xl border flex-row items-center justify-center gap-1.5 active:opacity-80">
+                      {sendingMode === 'email' ? (
+                        <ActivityIndicator size="small" color="#0d9488" />
+                      ) : (
+                        <AppIcon
+                          android="mail"
+                          ios="envelope.fill"
+                          size={15}
+                          color={isDark ? '#2dd4bf' : '#0d9488'}
+                        />
+                      )}
+                      <Text
+                        className="text-xs font-bold"
+                        style={{ color: isDark ? '#2dd4bf' : '#0d9488' }}>
+                        {locale === 'bn' ? 'ইমেইল পাঠান' : 'Send Email'}
+                      </Text>
+                    </Pressable>
+                  </View>
 
                   <Pressable
-                    disabled={isSubmitting}
-                    onPress={handleSubmit}
-                    className="px-5 py-2 rounded-xl bg-rose-600 active:opacity-85 flex-row items-center gap-2">
-                    {isSubmitting && (
-                      <ActivityIndicator size="small" color="#ffffff" />
-                    )}
-                    <Text className="text-xs font-bold text-white">
-                      {locale === 'bn' ? 'রিপোর্ট জমা দিন' : 'Submit Report'}
+                    onPress={closeWithSlideDown}
+                    className="w-full py-2.5 rounded-xl bg-gray-100 dark:bg-gray-800 items-center justify-center active:opacity-75">
+                    <Text className="text-xs font-semibold text-gray-700 dark:text-gray-300">
+                      {locale === 'bn' ? 'বাতিল করুন' : 'Cancel'}
                     </Text>
                   </Pressable>
                 </View>

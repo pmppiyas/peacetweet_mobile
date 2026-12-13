@@ -119,6 +119,9 @@ export const API_ENDPOINTS = {
     IMAGE: '/uploads/image',
     AVATAR: '/uploads/avatar',
   },
+  FEEDBACK: {
+    CREATE: '/feedback',
+  },
   POINTS: {
     ME: '/points/me',
     HISTORY: '/points/history',

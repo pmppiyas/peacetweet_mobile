@@ -5,21 +5,29 @@ import {
   Text,
   Pressable,
   TextInput,
-  Linking,
+  ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
 } from 'react-native';
+import { router } from 'expo-router';
 import { useUi } from '@/providers/UiProvider';
 import { useAuth } from '@/providers/AuthProvider';
 import { AppIcon } from '@/components/ui/Icon';
 import { BOTTOM_NAV_CLEARANCE } from '@/components/navigation/navMetrics';
+import {
+  SUPPORT_EMAIL,
+  buildSupportPlainText,
+  openSupportEmail,
+  recordFeedbackSilently,
+  sendSupportDirectMessage,
+} from '@/lib/utils/supportDispatch';
 
 type FeedbackCategory = 'SUGGESTION' | 'BUG' | 'CONTENT' | 'OTHER';
 type FocusedField = 'subject' | 'message' | 'email' | null;
 
 export default function FeedbackScreen() {
   const { locale, theme, showToast } = useUi();
-  const { user } = useAuth();
+  const { user, isAuthenticated } = useAuth();
   const isDark = theme === 'dark';
 
   const [category, setCategory] = useState<FeedbackCategory>('SUGGESTION');
@@ -27,7 +35,10 @@ export default function FeedbackScreen() {
   const [message, setMessage] = useState('');
   const [email, setEmail] = useState(user?.email || '');
   const [focusedField, setFocusedField] = useState<FocusedField>(null);
-  const [submitted, setSubmitted] = useState(false);
+  const [submittedMode, setSubmittedMode] = useState<'dm' | 'email' | null>(null);
+  const [sentConversationId, setSentConversationId] = useState<string | null>(null);
+  const [isSendingDm, setIsSendingDm] = useState(false);
+  const [isSendingEmail, setIsSendingEmail] = useState(false);
 
   const cardSurfaceStyle = {
     backgroundColor: isDark ? '#242526' : '#ffffff',
@@ -45,25 +56,126 @@ export default function FeedbackScreen() {
 
   const placeholderColor = isDark ? '#8e8e93' : '#8a8d91';
 
-  const handleSubmit = () => {
-    if (!message.trim()) return;
-    setSubmitted(true);
-    showToast?.({
-      message:
-        locale === 'bn'
-          ? 'আপনার মতামত সফলভাবে জমা হয়েছে!'
-          : 'Your feedback has been submitted!',
-      type: 'success',
+  const buildFormattedPayload = () => {
+    const selectedCategory = categories.find((c) => c.key === category);
+    const categoryLabel =
+      (locale === 'bn' ? selectedCategory?.bn : selectedCategory?.en) || category;
+    const effectiveSubject =
+      subject.trim() ||
+      (locale === 'bn'
+        ? `মতামত ও অভিযোগ (${category})`
+        : `Feedback (${category})`);
+
+    const plainText = buildSupportPlainText({
+      subject: effectiveSubject,
+      message: message.trim(),
+      categoryLabel,
+      senderName: user?.name || undefined,
+      senderUsername: user?.username || undefined,
+      senderEmail: email.trim() || user?.email || undefined,
     });
-    setTimeout(() => {
+
+    return { effectiveSubject, plainText };
+  };
+
+  const handleSendDirectMessage = async () => {
+    if (!message.trim()) return;
+    if (!isAuthenticated) {
+      showToast?.({
+        message:
+          locale === 'bn'
+            ? 'ডাইরেক্ট মেসেজ পাঠাতে অনুগ্রহ করে লগইন করুন।'
+            : 'Please log in to send a direct message.',
+        type: 'info',
+      });
+      router.push('/login');
+      return;
+    }
+
+    const { effectiveSubject, plainText } = buildFormattedPayload();
+    setIsSendingDm(true);
+    try {
+      const res = await sendSupportDirectMessage({
+        plainText,
+        currentUser: user,
+      });
+      void recordFeedbackSilently({
+        name: user?.name,
+        email: email.trim() || user?.email,
+        type: category,
+        subject: effectiveSubject,
+        description: plainText,
+      });
+      setSentConversationId(res.conversationId);
+      setSubmittedMode('dm');
       setMessage('');
       setSubject('');
-      setSubmitted(false);
-    }, 3000);
+      showToast?.({
+        message:
+          locale === 'bn'
+            ? '@peacetweet-এ আপনার মেসেজ পাঠানো হয়েছে!'
+            : 'Direct message sent to @peacetweet!',
+        type: 'success',
+      });
+    } catch (err: any) {
+      const errCode = err?.message;
+      showToast?.({
+        message:
+          errCode === 'SELF_ACCOUNT'
+            ? locale === 'bn'
+              ? 'অফিসিয়াল অ্যাকাউন্ট থেকে নিজেকে মেসেজ পাঠানো যাবে না; অনুগ্রহ করে ইমেইল অপশন ব্যবহার করুন।'
+              : 'Cannot message your own official account; please use Send Email.'
+            : locale === 'bn'
+              ? 'ডাইরেক্ট মেসেজ পাঠানো যায়নি। অনুগ্রহ করে ইমেইল দিয়ে চেষ্টা করুন।'
+              : 'Could not send direct message. Please try Send Email.',
+        type: 'error',
+      });
+    } finally {
+      setIsSendingDm(false);
+    }
+  };
+
+  const handleSendEmail = async () => {
+    if (!message.trim()) return;
+    const { effectiveSubject, plainText } = buildFormattedPayload();
+    setIsSendingEmail(true);
+    try {
+      void recordFeedbackSilently({
+        name: user?.name,
+        email: email.trim() || user?.email,
+        type: category,
+        subject: effectiveSubject,
+        description: plainText,
+      });
+      await openSupportEmail({
+        subject: effectiveSubject,
+        plainText,
+      });
+      setSentConversationId(null);
+      setSubmittedMode('email');
+      setMessage('');
+      setSubject('');
+    } catch {
+      showToast?.({
+        message:
+          locale === 'bn'
+            ? `ইমেইল অ্যাপ খোলা যায়নি। অনুগ্রহ করে ${SUPPORT_EMAIL}-এ পাঠান।`
+            : `Could not open email app. Please email ${SUPPORT_EMAIL}.`,
+        type: 'error',
+      });
+    } finally {
+      setIsSendingEmail(false);
+    }
   };
 
   const handleEmailPress = () => {
-    Linking.openURL('mailto:connect.peacetweet@gmail.com').catch(() => {});
+    const { effectiveSubject, plainText } = message.trim()
+      ? buildFormattedPayload()
+      : {
+          effectiveSubject: 'PeaceTweet Feedback',
+          plainText: 'Subject: PeaceTweet Feedback\n\nMessage:\n',
+        };
+    openSupportEmail({ subject: effectiveSubject, plainText }).catch(() => {});
   };
 
   const faqs = [
@@ -222,42 +334,125 @@ export default function FeedbackScreen() {
                 />
               </View>
 
-              {/* Submit Button */}
-              {submitted ? (
+              {/* Direct Message & Email Submit Actions */}
+              {submittedMode ? (
                 <View
                   style={{
                     backgroundColor: isDark ? 'rgba(5, 150, 105, 0.16)' : '#ecfdf5',
                     borderColor: isDark ? 'rgba(16, 185, 129, 0.35)' : '#a7f3d0',
+                    gap: 10,
                   }}
-                  className="rounded-xl border p-3.5 flex-row items-center justify-center gap-2">
-                  <AppIcon android="check_circle" size={18} color="#059669" />
-                  <Text className="text-[15px] font-bold text-emerald-700 dark:text-emerald-300">
-                    {locale === 'bn'
-                      ? 'আপনার মতামত সফলভাবে জমা হয়েছে। ধন্যবাদ!'
-                      : 'Your feedback has been submitted. Thank you!'}
-                  </Text>
+                  className="rounded-xl border p-3.5 items-center justify-center">
+                  <View className="flex-row items-center justify-center gap-2">
+                    <AppIcon android="check_circle" size={18} color="#059669" />
+                    <Text className="text-[15px] font-bold text-emerald-700 dark:text-emerald-300 flex-shrink">
+                      {submittedMode === 'dm'
+                        ? locale === 'bn'
+                          ? '@peacetweet-এ মেসেজ সফলভাবে পাঠানো হয়েছে!'
+                          : 'Sent via Direct Message to @peacetweet!'
+                        : locale === 'bn'
+                          ? 'ইমেইল ফর্ম্যাট প্রস্তুত করে পাঠানো হয়েছে!'
+                          : 'Email draft opened & feedback logged!'}
+                    </Text>
+                  </View>
+                  <View className="flex-row items-center gap-2.5">
+                    {submittedMode === 'dm' && sentConversationId ? (
+                      <Pressable
+                        onPress={() => {
+                          setSubmittedMode(null);
+                          router.push(`/messages?conversationId=${sentConversationId}` as any);
+                        }}
+                        className="px-3.5 py-2 rounded-lg bg-[#059669] active:opacity-85">
+                        <Text className="text-xs font-bold text-white">
+                          {locale === 'bn' ? 'চ্যাট দেখুন' : 'Open Chat'}
+                        </Text>
+                      </Pressable>
+                    ) : null}
+                    <Pressable
+                      onPress={() => {
+                        setSubmittedMode(null);
+                        setSentConversationId(null);
+                      }}
+                      className="px-3.5 py-2 rounded-lg bg-white/80 dark:bg-[#242526] border border-emerald-300 dark:border-emerald-800 active:opacity-85">
+                      <Text className="text-xs font-bold text-emerald-700 dark:text-emerald-300">
+                        {locale === 'bn' ? 'আরেকটি পাঠান' : 'Send Another'}
+                      </Text>
+                    </Pressable>
+                  </View>
                 </View>
               ) : (
-                <Pressable
-                  onPress={handleSubmit}
-                  disabled={!message.trim()}
-                  style={{
-                    backgroundColor: message.trim()
-                      ? '#0d9488'
-                      : isDark
-                        ? '#3a3b3c'
-                        : '#d8dadf',
-                  }}
-                  className="rounded-xl py-3.5 items-center justify-center active:opacity-85">
-                  <Text
-                    className={`text-[15px] font-bold ${
-                      message.trim()
-                        ? 'text-white'
-                        : 'text-[#8a8d91] dark:text-[#6e6e73]'
-                    }`}>
-                    {locale === 'bn' ? 'জমা দিন' : 'Submit Feedback'}
-                  </Text>
-                </Pressable>
+                <View className="flex-row items-center gap-2.5">
+                  <Pressable
+                    onPress={handleSendDirectMessage}
+                    disabled={!message.trim() || isSendingDm || isSendingEmail}
+                    style={{
+                      backgroundColor: message.trim()
+                        ? '#0d9488'
+                        : isDark
+                          ? '#3a3b3c'
+                          : '#d8dadf',
+                    }}
+                    className="flex-1 rounded-xl py-3.5 px-3 flex-row items-center justify-center gap-2 active:opacity-85">
+                    {isSendingDm ? (
+                      <ActivityIndicator size="small" color="#ffffff" />
+                    ) : (
+                      <AppIcon
+                        android="chat_bubble"
+                        ios="bubble.left.fill"
+                        size={17}
+                        color={message.trim() ? '#ffffff' : '#8a8d91'}
+                      />
+                    )}
+                    <Text
+                      className={`text-[14px] font-bold ${
+                        message.trim()
+                          ? 'text-white'
+                          : 'text-[#8a8d91] dark:text-[#6e6e73]'
+                      }`}>
+                      {locale === 'bn' ? 'মেসেজ পাঠান' : 'Direct Message'}
+                    </Text>
+                  </Pressable>
+
+                  <Pressable
+                    onPress={handleSendEmail}
+                    disabled={!message.trim() || isSendingDm || isSendingEmail}
+                    style={{
+                      backgroundColor: message.trim()
+                        ? isDark
+                          ? 'rgba(13, 148, 136, 0.18)'
+                          : '#f0fdfa'
+                        : isDark
+                          ? '#2f3031'
+                          : '#f0f2f5',
+                      borderColor: message.trim()
+                        ? isDark
+                          ? 'rgba(20, 184, 166, 0.45)'
+                          : '#5eead4'
+                        : isDark
+                          ? '#3f4042'
+                          : '#d8dadf',
+                    }}
+                    className="flex-1 rounded-xl py-3.5 px-3 border flex-row items-center justify-center gap-2 active:opacity-85">
+                    {isSendingEmail ? (
+                      <ActivityIndicator size="small" color="#0d9488" />
+                    ) : (
+                      <AppIcon
+                        android="mail"
+                        ios="envelope.fill"
+                        size={17}
+                        color={message.trim() ? '#0d9488' : '#8a8d91'}
+                      />
+                    )}
+                    <Text
+                      className={`text-[14px] font-bold ${
+                        message.trim()
+                          ? 'text-[#0d9488] dark:text-[#2dd4bf]'
+                          : 'text-[#8a8d91] dark:text-[#6e6e73]'
+                      }`}>
+                      {locale === 'bn' ? 'ইমেইল করুন' : 'Send Email'}
+                    </Text>
+                  </Pressable>
+                </View>
               )}
             </View>
           </View>
