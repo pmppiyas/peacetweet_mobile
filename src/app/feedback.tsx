@@ -26,7 +26,7 @@ type FeedbackCategory = 'SUGGESTION' | 'BUG' | 'CONTENT' | 'OTHER';
 type FocusedField = 'subject' | 'message' | 'email' | null;
 
 export default function FeedbackScreen() {
-  const { locale, theme, showToast } = useUi();
+  const { locale, theme } = useUi();
   const { user, isAuthenticated } = useAuth();
   const isDark = theme === 'dark';
 
@@ -37,6 +37,7 @@ export default function FeedbackScreen() {
   const [focusedField, setFocusedField] = useState<FocusedField>(null);
   const [submittedMode, setSubmittedMode] = useState<'dm' | 'email' | null>(null);
   const [sentConversationId, setSentConversationId] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isSendingDm, setIsSendingDm] = useState(false);
   const [isSendingEmail, setIsSendingEmail] = useState(false);
 
@@ -80,14 +81,8 @@ export default function FeedbackScreen() {
 
   const handleSendDirectMessage = async () => {
     if (!message.trim()) return;
+    setErrorMessage(null);
     if (!isAuthenticated) {
-      showToast?.({
-        message:
-          locale === 'bn'
-            ? 'ডাইরেক্ট মেসেজ পাঠাতে অনুগ্রহ করে লগইন করুন।'
-            : 'Please log in to send a direct message.',
-        type: 'info',
-      });
       router.push('/login');
       return;
     }
@@ -110,26 +105,17 @@ export default function FeedbackScreen() {
       setSubmittedMode('dm');
       setMessage('');
       setSubject('');
-      showToast?.({
-        message:
-          locale === 'bn'
-            ? '@peacetweet-এ আপনার মেসেজ পাঠানো হয়েছে!'
-            : 'Direct message sent to @peacetweet!',
-        type: 'success',
-      });
     } catch (err: any) {
       const errCode = err?.message;
-      showToast?.({
-        message:
-          errCode === 'SELF_ACCOUNT'
-            ? locale === 'bn'
-              ? 'অফিসিয়াল অ্যাকাউন্ট থেকে নিজেকে মেসেজ পাঠানো যাবে না; অনুগ্রহ করে ইমেইল অপশন ব্যবহার করুন।'
-              : 'Cannot message your own official account; please use Send Email.'
-            : locale === 'bn'
-              ? 'ডাইরেক্ট মেসেজ পাঠানো যায়নি। অনুগ্রহ করে ইমেইল দিয়ে চেষ্টা করুন।'
-              : 'Could not send direct message. Please try Send Email.',
-        type: 'error',
-      });
+      setErrorMessage(
+        errCode === 'SELF_ACCOUNT'
+          ? locale === 'bn'
+            ? 'অফিসিয়াল অ্যাকাউন্ট থেকে নিজেকে মেসেজ পাঠানো যাবে না; অনুগ্রহ করে ইমেইল অপশন ব্যবহার করুন।'
+            : 'Cannot message your own official account; please use Send Email.'
+          : locale === 'bn'
+            ? 'ডাইরেক্ট মেসেজ পাঠানো যায়নি। অনুগ্রহ করে ইমেইল দিয়ে চেষ্টা করুন।'
+            : 'Could not send direct message. Please try Send Email.'
+      );
     } finally {
       setIsSendingDm(false);
     }
@@ -137,6 +123,7 @@ export default function FeedbackScreen() {
 
   const handleSendEmail = async () => {
     if (!message.trim()) return;
+    setErrorMessage(null);
     const { effectiveSubject, plainText } = buildFormattedPayload();
     setIsSendingEmail(true);
     try {
@@ -156,13 +143,11 @@ export default function FeedbackScreen() {
       setMessage('');
       setSubject('');
     } catch {
-      showToast?.({
-        message:
-          locale === 'bn'
-            ? `ইমেইল অ্যাপ খোলা যায়নি। অনুগ্রহ করে ${SUPPORT_EMAIL}-এ পাঠান।`
-            : `Could not open email app. Please email ${SUPPORT_EMAIL}.`,
-        type: 'error',
-      });
+      setErrorMessage(
+        locale === 'bn'
+          ? `ইমেইল অ্যাপ খোলা যায়নি। অনুগ্রহ করে ${SUPPORT_EMAIL}-এ পাঠান।`
+          : `Could not open email app. Please email ${SUPPORT_EMAIL}.`
+      );
     } finally {
       setIsSendingEmail(false);
     }
@@ -333,6 +318,13 @@ export default function FeedbackScreen() {
                   className="h-12 rounded-2xl border px-4 text-base font-medium text-[#050505] dark:text-[#e4e6eb]"
                 />
               </View>
+
+              {/* Inline Error Notice */}
+              {errorMessage ? (
+                <Text className="text-xs font-medium text-rose-600 dark:text-rose-400">
+                  {errorMessage}
+                </Text>
+              ) : null}
 
               {/* Direct Message & Email Submit Actions */}
               {submittedMode ? (

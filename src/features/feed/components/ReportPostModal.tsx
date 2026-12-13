@@ -51,7 +51,7 @@ const REPORT_REASONS = [
 ];
 
 export function ReportPostModal({ visible, onClose, post }: ReportPostModalProps) {
-  const { locale, theme, showToast } = useUi();
+  const { locale, theme } = useUi();
   const { user, isAuthenticated } = useAuth();
   const isDark = theme === 'dark';
   const { height: windowHeight } = useWindowDimensions();
@@ -59,6 +59,7 @@ export function ReportPostModal({ visible, onClose, post }: ReportPostModalProps
   const [selectedReason, setSelectedReason] = useState<string>('SPAM');
   const [details, setDetails] = useState('');
   const [sendingMode, setSendingMode] = useState<'dm' | 'email' | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isSuccess, setIsSuccess] = useState(false);
 
   const fullHeight = windowHeight || 550;
@@ -86,6 +87,7 @@ export function ReportPostModal({ visible, onClose, post }: ReportPostModalProps
   const handleReset = () => {
     setSelectedReason('SPAM');
     setDetails('');
+    setErrorMessage(null);
     setIsSuccess(false);
   };
 
@@ -189,14 +191,8 @@ export function ReportPostModal({ visible, onClose, post }: ReportPostModalProps
   };
 
   const handleSubmit = async (mode: 'dm' | 'email') => {
+    setErrorMessage(null);
     if (mode === 'dm' && !isAuthenticated) {
-      showToast?.({
-        message:
-          locale === 'bn'
-            ? 'ডাইরেক্ট মেসেজে রিপোর্ট পাঠাতে অনুগ্রহ করে লগইন করুন।'
-            : 'Please log in to report via direct message.',
-        type: 'info',
-      });
       closeWithSlideDown();
       router.push('/login');
       return;
@@ -231,21 +227,19 @@ export function ReportPostModal({ visible, onClose, post }: ReportPostModalProps
       }, 1500);
     } catch (err: any) {
       const errCode = err?.message;
-      showToast?.({
-        message:
-          mode === 'dm'
-            ? errCode === 'SELF_ACCOUNT'
-              ? locale === 'bn'
-                ? 'অফিসিয়াল অ্যাকাউন্ট থেকে নিজেকে মেসেজ পাঠানো যাবে না; ইমেইল ব্যবহার করুন।'
-                : 'Cannot message your own official account; please use Email.'
-              : locale === 'bn'
-                ? 'মেসেজে রিপোর্ট পাঠানো যায়নি। ইমেইল দিয়ে চেষ্টা করুন।'
-                : 'Could not send report via message. Please try Email.'
+      setErrorMessage(
+        mode === 'dm'
+          ? errCode === 'SELF_ACCOUNT'
+            ? locale === 'bn'
+              ? 'অফিসিয়াল অ্যাকাউন্ট থেকে নিজেকে মেসেজ পাঠানো যাবে না; ইমেইল ব্যবহার করুন।'
+              : 'Cannot message your own official account; please use Email.'
             : locale === 'bn'
-              ? `ইমেইল অ্যাপ খোলা যায়নি (${SUPPORT_EMAIL})।`
-              : `Could not open email app (${SUPPORT_EMAIL}).`,
-        type: 'error',
-      });
+              ? 'মেসেজে রিপোর্ট পাঠানো যায়নি। ইমেইল দিয়ে চেষ্টা করুন।'
+              : 'Could not send report via message. Please try Email.'
+          : locale === 'bn'
+            ? `ইমেইল অ্যাপ খোলা যায়নি (${SUPPORT_EMAIL})।`
+            : `Could not open email app (${SUPPORT_EMAIL}).`
+      );
     } finally {
       setSendingMode(null);
     }
@@ -441,6 +435,13 @@ export function ReportPostModal({ visible, onClose, post }: ReportPostModalProps
                   }}
                   className="w-full bg-[#f8f9fa] dark:bg-[#18191a] p-3 rounded-xl border border-[#e4e6eb] dark:border-[#393a3b] mb-4"
                 />
+
+                {/* Inline Error Notice */}
+                {errorMessage ? (
+                  <Text className="text-xs font-medium text-rose-600 dark:text-rose-400 mb-3">
+                    {errorMessage}
+                  </Text>
+                ) : null}
 
                 {/* Action buttons: Direct Message or Email + Cancel */}
                 <View className="gap-2.5">
