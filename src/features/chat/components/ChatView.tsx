@@ -6,8 +6,11 @@ import {
   Pressable,
   ActivityIndicator,
   KeyboardAvoidingView,
+  Keyboard,
+  Dimensions,
   Platform,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useUi } from '@/providers/UiProvider';
 import { useAuth } from '@/providers/AuthProvider';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
@@ -47,7 +50,11 @@ export function ChatView({
 }: ChatViewProps) {
   const { locale, isUserOnline } = useUi();
   const { user } = useAuth();
+  const insets = useSafeAreaInsets();
   const scrollViewRef = useRef<any>(null);
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+  const [containerHeight, setContainerHeight] = useState(0);
+  const [maxContainerHeight, setMaxContainerHeight] = useState(0);
 
   const cacheKey = CACHE_KEYS.CHAT_MESSAGES(conversation.id);
   const [messages, setMessagesState] = useState<ChatMessage[]>(
@@ -118,6 +125,49 @@ export function ChatView({
       scrollViewRef.current?.scrollToEnd?.({ animated });
     });
   }, []);
+
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    const showEvent =
+      Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent =
+      Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+
+    const showSub = Keyboard.addListener(showEvent, (e) => {
+      const screenHeight = Dimensions.get('screen').height;
+      const fromScreenY =
+        typeof e.endCoordinates.screenY === 'number' && e.endCoordinates.screenY > 0
+          ? screenHeight - e.endCoordinates.screenY
+          : 0;
+      const measured = Math.max(
+        fromScreenY,
+        e.endCoordinates.height + (Platform.OS === 'android' ? insets.bottom : 0)
+      );
+      setKeyboardHeight(measured);
+      setTimeout(() => {
+        scrollToBottom(true);
+      }, 60);
+    });
+
+    const hideSub = Keyboard.addListener(hideEvent, () => {
+      setKeyboardHeight(0);
+    });
+
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, [insets.bottom, scrollToBottom]);
+
+  const alreadyShrunk =
+    Platform.OS === 'android' && maxContainerHeight > 0 && containerHeight > 0
+      ? Math.max(0, maxContainerHeight - containerHeight)
+      : 0;
+  // On Android edge-to-edge, adjustResize may not shrink the container; apply manual padding only when needed
+  const androidKeyboardPad =
+    Platform.OS === 'android' && keyboardHeight > 0 && alreadyShrunk < 40
+      ? keyboardHeight
+      : 0;
 
   const handleContentSizeChange = useCallback(() => {
     if (!isInitialScrollDoneRef.current && messages.length > 0) {
@@ -472,6 +522,16 @@ export function ChatView({
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      onLayout={(e) => {
+        const h = Math.round(e.nativeEvent.layout.height);
+        if (h > 0) {
+          setContainerHeight(h);
+          if (keyboardHeight === 0 && h > maxContainerHeight) {
+            setMaxContainerHeight(h);
+          }
+        }
+      }}
+      style={androidKeyboardPad > 0 ? { paddingBottom: androidKeyboardPad } : undefined}
       className="flex-1 h-full flex-col min-w-0 bg-white dark:bg-[#18191a] overflow-hidden">
       {/* Chat Top Header */}
       <ChatViewHeader
