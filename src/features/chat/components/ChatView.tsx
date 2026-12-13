@@ -51,10 +51,9 @@ export function ChatView({
   const { locale, isUserOnline } = useUi();
   const { user } = useAuth();
   const insets = useSafeAreaInsets();
+  const rootRef = useRef<any>(null);
   const scrollViewRef = useRef<any>(null);
-  const [keyboardHeight, setKeyboardHeight] = useState(0);
-  const [containerHeight, setContainerHeight] = useState(0);
-  const [maxContainerHeight, setMaxContainerHeight] = useState(0);
+  const [androidKeyboardSpacer, setAndroidKeyboardSpacer] = useState(0);
 
   const cacheKey = CACHE_KEYS.CHAT_MESSAGES(conversation.id);
   const [messages, setMessagesState] = useState<ChatMessage[]>(
@@ -127,47 +126,63 @@ export function ChatView({
   }, []);
 
   useEffect(() => {
-    if (Platform.OS === 'web') return;
-    const showEvent =
-      Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
-    const hideEvent =
-      Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    if (Platform.OS !== 'android') return;
 
-    const showSub = Keyboard.addListener(showEvent, (e) => {
+    let settleTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const updateSpacerFromKeyboard = (e: any) => {
       const screenHeight = Dimensions.get('screen').height;
-      const fromScreenY =
-        typeof e.endCoordinates.screenY === 'number' && e.endCoordinates.screenY > 0
-          ? screenHeight - e.endCoordinates.screenY
-          : 0;
-      const measured = Math.max(
-        fromScreenY,
-        e.endCoordinates.height + (Platform.OS === 'android' ? insets.bottom : 0)
-      );
-      setKeyboardHeight(measured);
-      setTimeout(() => {
-        scrollToBottom(true);
-      }, 60);
-    });
+      const coordHeight = e?.endCoordinates?.height || 0;
+      const rawScreenY = e?.endCoordinates?.screenY;
+      const keyboardTop =
+        typeof rawScreenY === 'number' && rawScreenY > 0
+          ? rawScreenY
+          : screenHeight - (coordHeight + insets.bottom);
 
-    const hideSub = Keyboard.addListener(hideEvent, () => {
-      setKeyboardHeight(0);
+      const measureAndApply = () => {
+        if (rootRef.current?.measureInWindow) {
+          rootRef.current.measureInWindow(
+            (_x: number, winY: number, _w: number, winH: number) => {
+            if (winH > 0) {
+              const overlap = Math.max(0, Math.round(winY + winH - keyboardTop));
+              setAndroidKeyboardSpacer(overlap);
+            } else {
+              setAndroidKeyboardSpacer(
+                Math.max(0, Math.round(screenHeight - keyboardTop))
+              );
+            }
+          });
+        } else {
+          setAndroidKeyboardSpacer(
+            Math.max(0, Math.round(screenHeight - keyboardTop))
+          );
+        }
+      };
+
+      measureAndApply();
+      if (settleTimer) clearTimeout(settleTimer);
+      // Re-measure after AppShell collapses bottomInsetHeight on keyboardDidShow
+      settleTimer = setTimeout(() => {
+        measureAndApply();
+        scrollToBottom(true);
+      }, 80);
+    };
+
+    const showSub = Keyboard.addListener('keyboardDidShow', updateSpacerFromKeyboard);
+    const hideSub = Keyboard.addListener('keyboardDidHide', () => {
+      if (settleTimer) {
+        clearTimeout(settleTimer);
+        settleTimer = null;
+      }
+      setAndroidKeyboardSpacer(0);
     });
 
     return () => {
+      if (settleTimer) clearTimeout(settleTimer);
       showSub.remove();
       hideSub.remove();
     };
   }, [insets.bottom, scrollToBottom]);
-
-  const alreadyShrunk =
-    Platform.OS === 'android' && maxContainerHeight > 0 && containerHeight > 0
-      ? Math.max(0, maxContainerHeight - containerHeight)
-      : 0;
-  // On Android edge-to-edge, adjustResize may not shrink the container; apply manual padding only when needed
-  const androidKeyboardPad =
-    Platform.OS === 'android' && keyboardHeight > 0 && alreadyShrunk < 40
-      ? keyboardHeight
-      : 0;
 
   const handleContentSizeChange = useCallback(() => {
     if (!isInitialScrollDoneRef.current && messages.length > 0) {
@@ -519,20 +534,12 @@ export function ChatView({
     .map((m) => m.senderId === user?.id || m.senderId === 'me')
     .lastIndexOf(true);
 
-  return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      onLayout={(e) => {
-        const h = Math.round(e.nativeEvent.layout.height);
-        if (h > 0) {
-          setContainerHeight(h);
-          if (keyboardHeight === 0 && h > maxContainerHeight) {
-            setMaxContainerHeight(h);
-          }
-        }
-      }}
-      style={androidKeyboardPad > 0 ? { paddingBottom: androidKeyboardPad } : undefined}
-      className="flex-1 h-full flex-col min-w-0 bg-white dark:bg-[#18191a] overflow-hidden">
+  const innerContent = (
+    <View
+      ref={rootRef}
+      collapsable={false}
+      style={{ flex: 1 }}
+      className="flex-1 flex-col min-w-0 bg-white dark:bg-[#18191a] overflow-hidden">
       {/* Chat Top Header */}
       <ChatViewHeader
         conversation={conversation}
@@ -675,6 +682,9 @@ export function ChatView({
         otherUserId={otherUser?.id}
         conversationId={conversation.id}
       />
+      {Platform.OS === 'android' && androidKeyboardSpacer > 0 ? (
+        <View style={{ height: androidKeyboardSpacer }} />
+      ) : null}
 
       {/* Right Column / Drawer: Conversation Details Panel */}
       <ConversationDetailsModal
@@ -705,6 +715,16 @@ export function ChatView({
         confirmText={locale === 'bn' ? 'হ্যাঁ, মুছে ফেলুন' : 'Delete'}
         cancelText={locale === 'bn' ? 'বাতিল করুন' : 'Cancel'}
       />
-    </KeyboardAvoidingView>
+    </View>
   );
+
+  if (Platform.OS === 'ios') {
+    return (
+      <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
+        {innerContent}
+      </KeyboardAvoidingView>
+    );
+  }
+
+  return innerContent;
 }
