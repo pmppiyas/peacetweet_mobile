@@ -1,4 +1,4 @@
-import { Linking } from 'react-native';
+import { Linking, Platform } from 'react-native';
 import { apiClient } from '@/lib/api/client';
 import { API_ENDPOINTS } from '@/constants/api';
 import { chatApi } from '@/features/chat/api/chat.api';
@@ -91,7 +91,8 @@ export async function recordFeedbackSilently(params: {
   type: 'SUGGESTION' | 'BUG' | 'CONTENT' | 'OTHER';
   subject: string;
   description: string;
-}): Promise<void> {
+  sendEmail?: boolean;
+}): Promise<{ saved: boolean; emailSent: boolean }> {
   const safeName = params.name?.trim() || 'PeaceTweet User';
   const rawEmail = params.email?.trim() || '';
   const safeEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail)
@@ -105,14 +106,19 @@ export async function recordFeedbackSilently(params: {
     rawDesc.length >= 10 ? rawDesc.slice(0, 5000) : `${rawDesc} (PeaceTweet App)`;
 
   try {
-    await apiClient.post(API_ENDPOINTS.FEEDBACK.CREATE, {
+    const res = await apiClient.post(API_ENDPOINTS.FEEDBACK.CREATE, {
       name: safeName.slice(0, 100),
       email: safeEmail,
       type: params.type,
       subject: safeSubject,
       description: safeDesc,
+      sendEmail: Boolean(params.sendEmail),
     });
-  } catch {}
+    const data = res?.data?.data ?? res?.data;
+    return { saved: true, emailSent: Boolean(data?.emailSent) };
+  } catch {
+    return { saved: false, emailSent: false };
+  }
 }
 
 export async function sendSupportDirectMessage(params: {
@@ -141,9 +147,51 @@ export async function openSupportEmail(params: {
   subject: string;
   plainText: string;
 }): Promise<void> {
-  const mailtoUrl =
-    `mailto:${SUPPORT_EMAIL}` +
-    `?subject=${encodeURIComponent(params.subject.trim() || 'PeaceTweet Feedback')}` +
-    `&body=${encodeURIComponent(params.plainText)}`;
+  const subjectEncoded = encodeURIComponent(
+    params.subject.trim() || 'PeaceTweet Feedback'
+  );
+  const bodyEncoded = encodeURIComponent(params.plainText);
+
+  if (Platform.OS === 'web') {
+    const gmailUrl = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(
+      SUPPORT_EMAIL
+    )}&su=${subjectEncoded}&body=${bodyEncoded}`;
+    if (typeof window !== 'undefined') {
+      window.open(gmailUrl, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    await Linking.openURL(gmailUrl);
+    return;
+  }
+
+  const mailtoUrl = `mailto:${SUPPORT_EMAIL}?subject=${subjectEncoded}&body=${bodyEncoded}`;
   await Linking.openURL(mailtoUrl);
+}
+
+export async function sendSupportEmail(params: {
+  name?: string | null;
+  email?: string | null;
+  type: 'SUGGESTION' | 'BUG' | 'CONTENT' | 'OTHER';
+  subject: string;
+  plainText: string;
+}): Promise<{ emailSent: boolean; openedExternal: boolean }> {
+  const backendRes = await recordFeedbackSilently({
+    name: params.name,
+    email: params.email,
+    type: params.type,
+    subject: params.subject,
+    description: params.plainText,
+    sendEmail: true,
+  });
+
+  if (backendRes.emailSent) {
+    soundEffects.playPost();
+    return { emailSent: true, openedExternal: false };
+  }
+
+  await openSupportEmail({
+    subject: params.subject,
+    plainText: params.plainText,
+  });
+  return { emailSent: false, openedExternal: true };
 }

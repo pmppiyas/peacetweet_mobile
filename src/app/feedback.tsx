@@ -20,6 +20,7 @@ import {
   openSupportEmail,
   recordFeedbackSilently,
   sendSupportDirectMessage,
+  sendSupportEmail,
 } from '@/lib/utils/supportDispatch';
 
 type FeedbackCategory = 'SUGGESTION' | 'BUG' | 'CONTENT' | 'OTHER';
@@ -127,14 +128,10 @@ export default function FeedbackScreen() {
     const { effectiveSubject, plainText } = buildFormattedPayload();
     setIsSendingEmail(true);
     try {
-      void recordFeedbackSilently({
+      await sendSupportEmail({
         name: user?.name,
         email: email.trim() || user?.email,
         type: category,
-        subject: effectiveSubject,
-        description: plainText,
-      });
-      await openSupportEmail({
         subject: effectiveSubject,
         plainText,
       });

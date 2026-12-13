@@ -19,9 +19,9 @@ import { FeedItem } from '../types/feed.types';
 import {
   SUPPORT_EMAIL,
   buildSupportPlainText,
-  openSupportEmail,
   recordFeedbackSilently,
   sendSupportDirectMessage,
+  sendSupportEmail,
 } from '@/lib/utils/supportDispatch';
 
 export interface ReportPostModalProps {
@@ -201,21 +201,23 @@ export function ReportPostModal({ visible, onClose, post }: ReportPostModalProps
     const { reportSubject, plainText } = buildReportPayload();
     setSendingMode(mode);
     try {
-      void recordFeedbackSilently({
-        name: user?.name,
-        email: user?.email,
-        type: 'CONTENT',
-        subject: reportSubject,
-        description: plainText,
-      });
-
       if (mode === 'dm') {
+        void recordFeedbackSilently({
+          name: user?.name,
+          email: user?.email,
+          type: 'CONTENT',
+          subject: reportSubject,
+          description: plainText,
+        });
         await sendSupportDirectMessage({
           plainText,
           currentUser: user,
         });
       } else {
-        await openSupportEmail({
+        await sendSupportEmail({
+          name: user?.name,
+          email: user?.email,
+          type: 'CONTENT',
           subject: reportSubject,
           plainText,
         });
