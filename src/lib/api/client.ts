@@ -1,5 +1,6 @@
 import { API_CONFIG } from '@/config/api';
 import { API_ENDPOINTS } from '@/constants/api';
+import { refreshAppSocketAuth } from '@/lib/socket/socket';
 import { tokenStorage, sessionStorage } from '../storage/secureStorage';
 
 export interface ApiClientResponse<T = any> {
@@ -122,6 +123,7 @@ async function request<T = any>(
             if (newRefresh) {
               tokenStorage.setRefreshToken(newRefresh);
             }
+            refreshAppSocketAuth();
             return request<T>(method, endpoint, body, {
               ...options,
               _retry: true,

@@ -3,8 +3,10 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
 } from 'react';
+import { AppState, type AppStateStatus } from 'react-native';
 import { router } from 'expo-router';
 import {
   feedApi,
@@ -135,9 +137,22 @@ export function FeedProvider({ children }: { children: React.ReactNode }) {
   }, [fetchFeed, isAuthenticated]);
 
   // Real-time Socket.io sync for post reactions and comments across Feed / Group / Profile / Detail
+  const hadConnectedOnceRef = useRef(false);
+
   useEffect(() => {
     const s = initAppSocket() || getAppSocket();
     if (!s) return;
+
+    const handleConnect = () => {
+      if (hadConnectedOnceRef.current) {
+        fetchFeed(true);
+      }
+      hadConnectedOnceRef.current = true;
+    };
+
+    if (s.connected) {
+      hadConnectedOnceRef.current = true;
+    }
 
     const handleReactionUpdated = (payload: {
       postId: string;
@@ -252,16 +267,28 @@ export function FeedProvider({ children }: { children: React.ReactNode }) {
       }
     };
 
+    s.on('connect', handleConnect);
     s.on('post:reaction_updated', handleReactionUpdated);
     s.on('post:comment_created', handleCommentCreated);
     s.on('post:comment_deleted', handleCommentDeleted);
 
+    const appStateSub = AppState.addEventListener(
+      'change',
+      (state: AppStateStatus) => {
+        if (state === 'active') {
+          fetchFeed(true);
+        }
+      }
+    );
+
     return () => {
+      appStateSub.remove();
+      s.off('connect', handleConnect);
       s.off('post:reaction_updated', handleReactionUpdated);
       s.off('post:comment_created', handleCommentCreated);
       s.off('post:comment_deleted', handleCommentDeleted);
     };
-  }, [isAuthenticated, user?.id, updateFeedState]);
+  }, [isAuthenticated, user?.id, updateFeedState, fetchFeed]);
 
   const refreshFeed = useCallback(async () => {
     setIsRefreshing(true);
