@@ -127,7 +127,19 @@ export function FeedProvider({ children }: { children: React.ReactNode }) {
         notificationsApi
           .getNotifications({ page: 1, limit: 40 })
           .then((res) => {
-            queryCache.set(CACHE_KEYS.NOTIFICATIONS_LIST, res.data || []);
+            const fetched = res.data || [];
+            const existing =
+              queryCache.get<any[]>(CACHE_KEYS.NOTIFICATIONS_LIST) || [];
+            if (existing.length === 0) {
+              queryCache.set(CACHE_KEYS.NOTIFICATIONS_LIST, fetched);
+            } else {
+              const seenIds = new Set(fetched.map((n: any) => n.id));
+              const socketFirst = existing.filter((n: any) => !seenIds.has(n.id));
+              queryCache.set(CACHE_KEYS.NOTIFICATIONS_LIST, [
+                ...socketFirst,
+                ...fetched,
+              ]);
+            }
           })
           .catch(() => {});
       }

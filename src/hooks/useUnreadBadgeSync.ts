@@ -148,15 +148,19 @@ export function useUnreadBadgeSync() {
         }
 
         setUnreadNotificationsCount((prev) => prev + 1);
-        fetchNotificationsUnread();
-        notificationsApi
-          .getNotifications({ page: 1, limit: 40 })
-          .then((res) => {
-            if (Array.isArray(res?.data)) {
-              queryCache.set(CACHE_KEYS.NOTIFICATIONS_LIST, res.data);
-            }
-          })
-          .catch(() => {});
+
+        // Only background-reconcile if socket payload lacked actor info (unread_count event delivers exact count)
+        if (!notification?.id || !notification?.actor) {
+          fetchNotificationsUnread();
+          notificationsApi
+            .getNotifications({ page: 1, limit: 40 })
+            .then((res) => {
+              if (Array.isArray(res?.data)) {
+                queryCache.set(CACHE_KEYS.NOTIFICATIONS_LIST, res.data);
+              }
+            })
+            .catch(() => {});
+        }
       };
 
       const handleNotifCount = (payload: any) => {
