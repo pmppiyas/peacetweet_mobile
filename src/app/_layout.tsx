@@ -353,10 +353,10 @@ function AppShell() {
     }
 
     let pageIndex = currentIndex;
-    if (diff >= 0.2) {
+    if (diff >= 0.3) {
       const step = Math.max(1, Math.round(diff));
       pageIndex = Math.min(TAB_ORDER.length - 1, currentIndex + step);
-    } else if (diff <= -0.2) {
+    } else if (diff <= -0.3) {
       const step = Math.min(-1, Math.round(diff));
       pageIndex = Math.max(0, currentIndex + step);
     }
@@ -377,10 +377,10 @@ function AppShell() {
     const diff = rawIndex - currentIndex;
 
     let pageIndex = currentIndex;
-    if (diff >= 0.2) {
+    if (diff >= 0.3) {
       const step = Math.max(1, Math.round(diff));
       pageIndex = Math.min(TAB_ORDER.length - 1, currentIndex + step);
-    } else if (diff <= -0.2) {
+    } else if (diff <= -0.3) {
       const step = Math.min(-1, Math.round(diff));
       pageIndex = Math.max(0, currentIndex + step);
     }
@@ -394,6 +394,14 @@ function AppShell() {
       if (route !== '/') {
         resetNavVisibility();
       }
+    }
+
+    if (pageIndex !== currentIndex && pagerRef.current) {
+      currentScrolledIndexRef.current = pageIndex;
+      pagerRef.current.scrollTo({
+        x: pageIndex * effectiveWidth,
+        animated: true,
+      });
     }
   };
 

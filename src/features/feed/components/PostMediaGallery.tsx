@@ -43,7 +43,6 @@ export const SingleFeedImage = memo(function SingleFeedImage({
       onPress={onPress}
       style={{
         width: '100%',
-        maxHeight: 560,
         overflow: 'hidden',
         alignItems: 'center',
         justifyContent: 'center',
@@ -69,7 +68,6 @@ export const SingleFeedImage = memo(function SingleFeedImage({
         style={{
           width: '100%',
           aspectRatio,
-          maxHeight: 560,
         }}
       />
     </Pressable>
@@ -94,7 +92,10 @@ export const PostMediaGallery = memo(function PostMediaGallery({
   const { setTabSwipeLocked } = useUi();
   const [width, setWidth] = useState(0);
   const [activeIndex, setActiveIndex] = useState(0);
+  const [slideRatios, setSlideRatios] = useState<Record<string, number>>({});
   const scrollLockTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const carouselRef = useRef<React.ElementRef<typeof GHScrollView>>(null);
+  const dragStartIndexRef = useRef(0);
 
   const list = (urls || [])
     .filter((u) => typeof u === 'string' && u.trim().length > 0)
@@ -162,8 +163,56 @@ export const PostMediaGallery = memo(function PostMediaGallery({
     }
   };
 
+  const handleCarouselScrollBeginDrag = (
+    e: NativeSyntheticEvent<NativeScrollEvent>
+  ) => {
+    lockTabs();
+    if (width > 0) {
+      dragStartIndexRef.current = Math.min(
+        list.length - 1,
+        Math.max(0, Math.round(e.nativeEvent.contentOffset.x / width))
+      );
+    } else {
+      dragStartIndexRef.current = activeIndex;
+    }
+  };
+
+  const handleCarouselScrollEndDrag = (
+    e: NativeSyntheticEvent<NativeScrollEvent>
+  ) => {
+    unlockTabs();
+    if (width <= 0) return;
+    const startIdx = dragStartIndexRef.current;
+    const currentX = e.nativeEvent.contentOffset.x;
+    const deltaX = currentX - startIdx * width;
+    const vx = e.nativeEvent.velocity?.x ?? 0;
+    const threshold = width * 0.3;
+
+    let targetIdx = startIdx;
+    if (deltaX >= threshold || (deltaX > 16 && Math.abs(vx) > 0.2)) {
+      targetIdx = Math.min(list.length - 1, startIdx + 1);
+    } else if (deltaX <= -threshold || (deltaX < -16 && Math.abs(vx) > 0.2)) {
+      targetIdx = Math.max(0, startIdx - 1);
+    }
+
+    if (targetIdx !== activeIndex) {
+      setActiveIndex(targetIdx);
+    }
+    carouselRef.current?.scrollTo({
+      x: targetIdx * width,
+      animated: true,
+    });
+  };
+
   if (layout === 'SWIPE' && list.length > 1) {
-    const slideHeight = width > 0 ? Math.round((width * 3) / 4) : 280;
+    const activeUri = list[activeIndex] || list[0];
+    const currentRatio =
+      slideRatios[activeUri] ||
+      imageRatioCache.get(activeUri) ||
+      imageRatioCache.get(list[0]) ||
+      1;
+    const slideHeight =
+      width > 0 ? Math.max(180, Math.round(width / currentRatio)) : 320;
 
     return (
       <View
@@ -175,8 +224,12 @@ export const PostMediaGallery = memo(function PostMediaGallery({
       >
         {width > 0 ? (
           <GHScrollView
+            ref={carouselRef}
             horizontal
-            pagingEnabled
+            pagingEnabled={Platform.OS === 'web'}
+            snapToInterval={width}
+            snapToAlignment="start"
+            disableIntervalMomentum
             nestedScrollEnabled
             directionalLockEnabled
             disallowInterruption
@@ -185,9 +238,9 @@ export const PostMediaGallery = memo(function PostMediaGallery({
             decelerationRate="fast"
             scrollEventThrottle={16}
             showsHorizontalScrollIndicator={false}
-            onScrollBeginDrag={lockTabs}
+            onScrollBeginDrag={handleCarouselScrollBeginDrag}
             onScroll={handleCarouselScroll}
-            onScrollEndDrag={unlockTabs}
+            onScrollEndDrag={handleCarouselScrollEndDrag}
             onMomentumScrollEnd={(e) => {
               handleCarouselScroll(e);
               unlockTabs();
@@ -200,17 +253,31 @@ export const PostMediaGallery = memo(function PostMediaGallery({
               >
                 <ExpoImage
                   source={{ uri }}
-                  contentFit="cover"
+                  contentFit="contain"
                   cachePolicy="memory-disk"
                   recyclingKey={`${uri}-${i}`}
                   transition={0}
+                  onLoad={(e: any) => {
+                    const src = e?.source;
+                    const nw = src?.width;
+                    const nh = src?.height;
+                    if (nw > 0 && nh > 0) {
+                      const r = nw / nh;
+                      imageRatioCache.set(uri, r);
+                      setSlideRatios((prev) =>
+                        prev[uri] && Math.abs(prev[uri] - r) <= 0.02
+                          ? prev
+                          : { ...prev, [uri]: r }
+                      );
+                    }
+                  }}
                   style={{ width, height: slideHeight }}
                 />
               </View>
             ))}
           </GHScrollView>
         ) : (
-          <View style={{ width: '100%', aspectRatio: 4 / 3 }} />
+          <View style={{ width: '100%', aspectRatio: currentRatio }} />
         )}
         <View
           pointerEvents="none"
