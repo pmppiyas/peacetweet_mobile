@@ -564,11 +564,11 @@ export default function EditProfileScreen() {
       return;
     }
 
-    if (trimmedUsername && trimmedUsername.length > 10) {
+    if (trimmedUsername && trimmedUsername.length > 20) {
       setErrorMessage(
         locale === 'bn'
-          ? 'ইউজারনেম সর্বোচ্চ ১০ অক্ষরের হতে হবে।'
-          : 'Username must not exceed 10 characters.'
+          ? 'ইউজারনেম সর্বোচ্চ ২০ অক্ষরের হতে হবে।'
+          : 'Username must not exceed 20 characters.'
       );
       return;
     }
@@ -975,11 +975,16 @@ export default function EditProfileScreen() {
             {/* Username */}
             <View className="gap-1.5">
               <Text className="text-[14.5px] font-semibold text-[#1c1e21] dark:text-[#e4e6eb]">
-                {locale === 'bn' ? 'ইউজারনেম' : 'Username'}
+                {locale === 'bn'
+                  ? 'ইউজারনেম (সর্বোচ্চ ২০ অক্ষর)'
+                  : 'Username (Max 20 chars)'}
               </Text>
               <TextInput
                 value={username}
-                onChangeText={setUsername}
+                maxLength={20}
+                onChangeText={(text) =>
+                  setUsername(text.toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 20))
+                }
                 autoCapitalize="none"
                 placeholder="username"
                 placeholderTextColor="#8a8d91"
