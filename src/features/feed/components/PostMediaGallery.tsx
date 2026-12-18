@@ -194,9 +194,8 @@ export const PostMediaGallery = memo(function PostMediaGallery({
             }}
           >
             {list.map((uri, i) => (
-              <Pressable
+              <View
                 key={`${uri}-${i}`}
-                onPress={() => handlePressPhoto(uri)}
                 style={{ width, height: slideHeight }}
               >
                 <ExpoImage
@@ -207,7 +206,7 @@ export const PostMediaGallery = memo(function PostMediaGallery({
                   transition={0}
                   style={{ width, height: slideHeight }}
                 />
-              </Pressable>
+              </View>
             ))}
           </GHScrollView>
         ) : (
