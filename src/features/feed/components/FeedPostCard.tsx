@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { memo, useState, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -73,7 +73,7 @@ export function formatRelativeDate(
 /* -------------------------------------------------------------------------- */
 /* Full post body – delegates to dedicated Text, Dua, or Blood post card      */
 /* -------------------------------------------------------------------------- */
-export function PostBody({
+export const PostBody = memo(function PostBody({
   post,
   defaultShowArabic = false,
   onOpenPhoto,
@@ -107,7 +107,7 @@ export function PostBody({
       onOpenPhoto={onOpenPhoto}
     />
   );
-}
+});
 
 export interface FeedPostCardProps {
   post: FeedItem;
@@ -117,7 +117,7 @@ export interface FeedPostCardProps {
   defaultShowComments?: boolean;
 }
 
-export function FeedPostCard({
+export const FeedPostCard = memo(function FeedPostCard({
   post,
   defaultShowArabic = false,
   defaultShowComments = false,
@@ -144,9 +144,12 @@ export function FeedPostCard({
   const [showEditModal, setShowEditModal] = useState(false);
   const [showReportModal, setShowReportModal] = useState(false);
 
-  const handleOpenPhoto = (url: string) => {
-    openPhotoViewer(currentPost, url);
-  };
+  const handleOpenPhoto = useCallback(
+    (url: string) => {
+      openPhotoViewer(currentPost, url);
+    },
+    [currentPost, openPhotoViewer]
+  );
 
   const [showComments, setShowComments] = useState(defaultShowComments);
   const [isTimePickerOpen, setIsTimePickerOpen] = useState(false);
@@ -159,7 +162,7 @@ export function FeedPostCard({
     setCommentText,
     loadComments,
     submitComment,
-  } = usePostComments(post.id);
+  } = usePostComments(showComments ? post.id : null);
 
   useEffect(() => {
     setCurrentPost(post);
@@ -568,157 +571,173 @@ export function FeedPostCard({
         </Pressable>
       </View>
 
-      <TimeSlotPicker
-        isOpen={isTimePickerOpen}
-        onClose={() => setIsTimePickerOpen(false)}
-        selectedSlot={currentTimeSlot}
-        onSelectSlot={(slot) => updatePostTimeSlot(post.id, slot)}
-        onRemove={
-          hasSaved
-            ? () => {
-                setIsTimePickerOpen(false);
-                setShowUnsaveConfirm(true);
-              }
-            : undefined
-        }
-        itemTitle={
-          post.dua?.title ||
-          post.content?.slice(0, 45) ||
-          post.dua?.meaning?.slice(0, 45)
-        }
-      />
-
-      <ConfirmDialog
-        isOpen={showDeletePostConfirm}
-        onClose={() => setShowDeletePostConfirm(false)}
-        onConfirm={() => deletePost(post.id)}
-        title={locale === 'bn' ? 'পোস্টটি মুছবেন?' : 'Delete Post?'}
-        subtitle={
-          locale === 'bn'
-            ? 'এই কাজটি বাতিল করা যাবে না।'
-            : 'This action cannot be undone.'
-        }
-        description={
-          locale === 'bn'
-            ? 'আপনি কি নিশ্চিত যে এই পোস্টটি স্থায়ীভাবে মুছে ফেলতে চান?'
-            : 'Are you sure you want to permanently remove this post?'
-        }
-        confirmText={locale === 'bn' ? 'হ্যাঁ, মুছে ফেলুন' : 'Delete'}
-      />
-
-      <ConfirmDialog
-        isOpen={showUnsaveConfirm}
-        onClose={() => setShowUnsaveConfirm(false)}
-        onConfirm={() => {
-          setShowUnsaveConfirm(false);
-          setHasSaved(false);
-          setSaveCount((prev) => Math.max(0, prev - 1));
-          if (!post.id.startsWith('temp-')) {
-            toggleSave(post.id, true);
+      {isTimePickerOpen ? (
+        <TimeSlotPicker
+          isOpen={isTimePickerOpen}
+          onClose={() => setIsTimePickerOpen(false)}
+          selectedSlot={currentTimeSlot}
+          onSelectSlot={(slot) => updatePostTimeSlot(post.id, slot)}
+          onRemove={
+            hasSaved
+              ? () => {
+                  setIsTimePickerOpen(false);
+                  setShowUnsaveConfirm(true);
+                }
+              : undefined
           }
-        }}
-        title={
-          locale === 'bn'
-            ? 'সংরক্ষণ তালিকা থেকে মুছবেন?'
-            : 'Remove from Saved?'
-        }
-        subtitle={
-          locale === 'bn'
-            ? 'এটি আপনার সংরক্ষিত তালিকা থেকে সরানো হবে।'
-            : 'This item will be removed from your saved list.'
-        }
-        description={
-          locale === 'bn'
-            ? 'আপনি কি নিশ্চিত যে এই পোস্টটি সংরক্ষণ তালিকা থেকে বাদ দিতে চান?'
-            : 'Are you sure you want to remove this item from your saved bookmarks?'
-        }
-        confirmText={locale === 'bn' ? 'হ্যাঁ, মুছে ফেলুন' : 'Remove'}
-      />
+          itemTitle={
+            post.dua?.title ||
+            post.content?.slice(0, 45) ||
+            post.dua?.meaning?.slice(0, 45)
+          }
+        />
+      ) : null}
+
+      {showDeletePostConfirm ? (
+        <ConfirmDialog
+          isOpen={showDeletePostConfirm}
+          onClose={() => setShowDeletePostConfirm(false)}
+          onConfirm={() => deletePost(post.id)}
+          title={locale === 'bn' ? 'পোস্টটি মুছবেন?' : 'Delete Post?'}
+          subtitle={
+            locale === 'bn'
+              ? 'এই কাজটি বাতিল করা যাবে না।'
+              : 'This action cannot be undone.'
+          }
+          description={
+            locale === 'bn'
+              ? 'আপনি কি নিশ্চিত যে এই পোস্টটি স্থায়ীভাবে মুছে ফেলতে চান?'
+              : 'Are you sure you want to permanently remove this post?'
+          }
+          confirmText={locale === 'bn' ? 'হ্যাঁ, মুছে ফেলুন' : 'Delete'}
+        />
+      ) : null}
+
+      {showUnsaveConfirm ? (
+        <ConfirmDialog
+          isOpen={showUnsaveConfirm}
+          onClose={() => setShowUnsaveConfirm(false)}
+          onConfirm={() => {
+            setShowUnsaveConfirm(false);
+            setHasSaved(false);
+            setSaveCount((prev) => Math.max(0, prev - 1));
+            if (!post.id.startsWith('temp-')) {
+              toggleSave(post.id, true);
+            }
+          }}
+          title={
+            locale === 'bn'
+              ? 'সংরক্ষণ তালিকা থেকে মুছবেন?'
+              : 'Remove from Saved?'
+          }
+          subtitle={
+            locale === 'bn'
+              ? 'এটি আপনার সংরক্ষিত তালিকা থেকে সরানো হবে।'
+              : 'This item will be removed from your saved list.'
+          }
+          description={
+            locale === 'bn'
+              ? 'আপনি কি নিশ্চিত যে এই পোস্টটি সংরক্ষণ তালিকা থেকে বাদ দিতে চান?'
+              : 'Are you sure you want to remove this item from your saved bookmarks?'
+          }
+          confirmText={locale === 'bn' ? 'হ্যাঁ, মুছে ফেলুন' : 'Remove'}
+        />
+      ) : null}
 
       {/* 4. Comments Bottom Sheet Modal (with center drag bar + swipe-down to close) */}
-      <CommentsBottomSheetModal
-        visible={showComments}
-        onClose={() => setShowComments(false)}
-        post={currentPost}
-        commentCount={commentCount}
-        comments={comments}
-        isLoadingComments={isLoadingComments}
-        commentText={commentText}
-        onChangeCommentText={setCommentText}
-        onSubmitComment={handleAddComment}
-      />
+      {showComments ? (
+        <CommentsBottomSheetModal
+          visible={showComments}
+          onClose={() => setShowComments(false)}
+          post={currentPost}
+          commentCount={commentCount}
+          comments={comments}
+          isLoadingComments={isLoadingComments}
+          commentText={commentText}
+          onChangeCommentText={setCommentText}
+          onSubmitComment={handleAddComment}
+        />
+      ) : null}
 
       {/* 5. Reusable Post 3-Dot Action Menu Modal */}
-      <PostActionMenuModal
-        visible={showActionMenu}
-        onClose={() => setShowActionMenu(false)}
-        post={currentPost}
-        isAuthor={isAuthor}
-        hasSaved={hasSaved}
-        onEdit={() => {
-          if (
-            currentPost.type === 'BLOOD_REQUEST' ||
-            Boolean(currentPost.bloodRequest) ||
-            Boolean(currentPost.bloodRequestId)
-          ) {
-            openComposer({
-              mode: 'BLOOD_REQUEST',
-              editingPost: currentPost,
-            });
-          } else if (
-            currentPost.type === 'DUA' ||
-            Boolean(currentPost.dua) ||
-            Boolean(currentPost.duaId)
-          ) {
-            openComposer({
-              mode: 'DUA',
-              editingPost: currentPost,
-            });
-          } else {
-            openComposer({
-              mode: 'TEXT',
-              editingPost: currentPost,
-            });
-          }
-        }}
-        onDelete={() => setShowDeletePostConfirm(true)}
-        onToggleSave={handleToggleSave}
-        onCopyLink={handleCopyLink}
-        onOpenShare={() => setShowShareModal(true)}
-        onMakePhotocard={isDuaPost ? () => setShowPhotocardModal(true) : undefined}
-        onReport={() => setShowReportModal(true)}
-      />
+      {showActionMenu ? (
+        <PostActionMenuModal
+          visible={showActionMenu}
+          onClose={() => setShowActionMenu(false)}
+          post={currentPost}
+          isAuthor={isAuthor}
+          hasSaved={hasSaved}
+          onEdit={() => {
+            if (
+              currentPost.type === 'BLOOD_REQUEST' ||
+              Boolean(currentPost.bloodRequest) ||
+              Boolean(currentPost.bloodRequestId)
+            ) {
+              openComposer({
+                mode: 'BLOOD_REQUEST',
+                editingPost: currentPost,
+              });
+            } else if (
+              currentPost.type === 'DUA' ||
+              Boolean(currentPost.dua) ||
+              Boolean(currentPost.duaId)
+            ) {
+              openComposer({
+                mode: 'DUA',
+                editingPost: currentPost,
+              });
+            } else {
+              openComposer({
+                mode: 'TEXT',
+                editingPost: currentPost,
+              });
+            }
+          }}
+          onDelete={() => setShowDeletePostConfirm(true)}
+          onToggleSave={handleToggleSave}
+          onCopyLink={handleCopyLink}
+          onOpenShare={() => setShowShareModal(true)}
+          onMakePhotocard={isDuaPost ? () => setShowPhotocardModal(true) : undefined}
+          onReport={() => setShowReportModal(true)}
+        />
+      ) : null}
 
       {/* 6. Reusable Social Media Share Modal */}
-      <PostShareModal
-        visible={showShareModal}
-        onClose={() => setShowShareModal(false)}
-        post={currentPost}
-      />
+      {showShareModal ? (
+        <PostShareModal
+          visible={showShareModal}
+          onClose={() => setShowShareModal(false)}
+          post={currentPost}
+        />
+      ) : null}
 
       {/* 7. Dua Photocard Generator Modal (Only for Dua posts) */}
-      {isDuaPost && (
+      {isDuaPost && showPhotocardModal ? (
         <DuaPhotocardModal
           visible={showPhotocardModal}
           onClose={() => setShowPhotocardModal(false)}
           post={currentPost}
         />
-      )}
+      ) : null}
 
       {/* 7. Reusable Edit Post Modal */}
-      <EditPostModal
-        visible={showEditModal}
-        onClose={() => setShowEditModal(false)}
-        post={currentPost}
-        onSuccess={(updated) => setCurrentPost(updated)}
-      />
+      {showEditModal ? (
+        <EditPostModal
+          visible={showEditModal}
+          onClose={() => setShowEditModal(false)}
+          post={currentPost}
+          onSuccess={(updated) => setCurrentPost(updated)}
+        />
+      ) : null}
 
       {/* 8. Reusable Report Post Modal */}
-      <ReportPostModal
-        visible={showReportModal}
-        onClose={() => setShowReportModal(false)}
-        post={currentPost}
-      />
+      {showReportModal ? (
+        <ReportPostModal
+          visible={showReportModal}
+          onClose={() => setShowReportModal(false)}
+          post={currentPost}
+        />
+      ) : null}
     </View>
   );
-}
+});

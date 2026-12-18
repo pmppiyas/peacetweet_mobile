@@ -1,41 +1,41 @@
-import React, { useState, useEffect } from 'react';
+import React, { memo, useState, useEffect, useCallback, useRef } from 'react';
 import {
   View,
   Text,
-  Image,
-  ScrollView,
   Pressable,
   LayoutChangeEvent,
   Platform,
+  NativeSyntheticEvent,
+  NativeScrollEvent,
 } from 'react-native';
+import { ScrollView as GHScrollView } from 'react-native-gesture-handler';
+import { Image as ExpoImage } from 'expo-image';
 import { router } from 'expo-router';
 import { FeedItem } from '@/features/feed/types/feed.types';
 import { normalizeMediaUrl } from '@/features/uploads/api/uploads.api';
 import { queryCache } from '@/lib/cache/queryCache';
-import {
-  imageRatioCache,
-  resolveImageAspectRatio,
-} from '@/lib/cache/imageRatioCache';
+import { imageRatioCache } from '@/lib/cache/imageRatioCache';
+import { useUi } from '@/providers/UiProvider';
 
 /* Single Post Image – adapts dynamically to natural aspect ratio (auto height */
 /* with max-height cap), avoiding horizontal or vertical photo crops in feed. */
 
-export function SingleFeedImage({
+export const SingleFeedImage = memo(function SingleFeedImage({
   uri,
   onPress,
 }: {
   uri: string;
   onPress: () => void;
 }) {
-  const [aspectRatio, setAspectRatio] = useState<number | null>(
-    () => imageRatioCache.get(uri) || null
+  const [aspectRatio, setAspectRatio] = useState<number>(
+    () => imageRatioCache.get(uri) || 4 / 3
   );
 
   useEffect(() => {
-    if (!uri) return;
-    resolveImageAspectRatio(uri, (r) => {
-      setAspectRatio(r);
-    });
+    const cached = imageRatioCache.get(uri);
+    if (cached) {
+      setAspectRatio(cached);
+    }
   }, [uri]);
 
   return (
@@ -50,34 +50,31 @@ export function SingleFeedImage({
       }}
       className="w-full overflow-hidden active:opacity-95 bg-[#e4e6eb] dark:bg-[#3a3b3c]"
     >
-      <Image
+      <ExpoImage
         source={{ uri }}
-        resizeMode="cover"
+        contentFit="cover"
+        cachePolicy="memory-disk"
+        recyclingKey={uri}
+        transition={0}
         onLoad={(e: any) => {
-          const src = e?.nativeEvent?.source || e?.target;
-          const nw = src?.width || src?.naturalWidth;
-          const nh = src?.height || src?.naturalHeight;
+          const src = e?.source;
+          const nw = src?.width;
+          const nh = src?.height;
           if (nw > 0 && nh > 0) {
             const r = nw / nh;
             imageRatioCache.set(uri, r);
-            setAspectRatio(r);
+            setAspectRatio((prev) => (Math.abs(prev - r) > 0.02 ? r : prev));
           }
         }}
-        style={
-          {
-            width: '100%',
-            aspectRatio: aspectRatio || undefined,
-            maxHeight: 560,
-            ...(Platform.OS === 'web' && !aspectRatio
-              ? { height: 'auto', display: 'block' }
-              : {}),
-          } as any
-        }
-        className="bg-[#e4e6eb] dark:bg-[#3a3b3c]"
+        style={{
+          width: '100%',
+          aspectRatio,
+          maxHeight: 560,
+        }}
       />
     </Pressable>
   );
-}
+});
 
 /* Media gallery (COLLAGE / SWIPE) – shows every photo attached to the post    */
 
@@ -88,20 +85,61 @@ export interface PostMediaGalleryProps {
   onOpenPhoto?: (url: string) => void;
 }
 
-export function PostMediaGallery({
+export const PostMediaGallery = memo(function PostMediaGallery({
   post,
   urls,
   layout,
   onOpenPhoto,
 }: PostMediaGalleryProps) {
+  const { setTabSwipeLocked } = useUi();
   const [width, setWidth] = useState(0);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const scrollLockTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   const list = (urls || [])
     .filter((u) => typeof u === 'string' && u.trim().length > 0)
     .map((u) => normalizeMediaUrl(u));
+
+  const lockTabs = useCallback(() => {
+    if (scrollLockTimerRef.current) {
+      clearTimeout(scrollLockTimerRef.current);
+      scrollLockTimerRef.current = null;
+    }
+    setTabSwipeLocked(true);
+  }, [setTabSwipeLocked]);
+
+  const unlockTabs = useCallback(() => {
+    if (scrollLockTimerRef.current) {
+      clearTimeout(scrollLockTimerRef.current);
+    }
+    // Small delay prevents outer tab pager from catching tail-end touch release
+    scrollLockTimerRef.current = setTimeout(() => {
+      scrollLockTimerRef.current = null;
+      setTabSwipeLocked(false);
+    }, 80);
+  }, [setTabSwipeLocked]);
+
+  useEffect(() => {
+    setActiveIndex(0);
+  }, [post?.id, urls?.length]);
+
+  useEffect(() => {
+    return () => {
+      if (scrollLockTimerRef.current) {
+        clearTimeout(scrollLockTimerRef.current);
+      }
+      setTabSwipeLocked(false);
+    };
+  }, [setTabSwipeLocked]);
+
   if (list.length === 0) return null;
 
-  const onLayout = (e: LayoutChangeEvent) =>
-    setWidth(Math.round(e.nativeEvent.layout.width));
+  const onLayout = (e: LayoutChangeEvent) => {
+    const nextWidth = Math.round(e.nativeEvent.layout.width);
+    if (nextWidth > 0 && nextWidth !== width) {
+      setWidth(nextWidth);
+    }
+  };
 
   const handlePressPhoto = (uri: string) => {
     if (onOpenPhoto) {
@@ -112,33 +150,75 @@ export function PostMediaGallery({
     }
   };
 
+  const handleCarouselScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    if (width <= 0) return;
+    const offsetX = e.nativeEvent.contentOffset.x;
+    const nextIdx = Math.min(
+      list.length - 1,
+      Math.max(0, Math.round(offsetX / width))
+    );
+    if (nextIdx !== activeIndex) {
+      setActiveIndex(nextIdx);
+    }
+  };
+
   if (layout === 'SWIPE' && list.length > 1) {
+    const slideHeight = width > 0 ? Math.round((width * 3) / 4) : 280;
+
     return (
-      <View onLayout={onLayout} className="w-full overflow-hidden">
+      <View
+        onLayout={onLayout}
+        onTouchStart={lockTabs}
+        onTouchEnd={unlockTabs}
+        onTouchCancel={unlockTabs}
+        className="w-full overflow-hidden relative bg-[#e4e6eb] dark:bg-[#3a3b3c]"
+      >
         {width > 0 ? (
-          <ScrollView
+          <GHScrollView
             horizontal
             pagingEnabled
+            nestedScrollEnabled
+            directionalLockEnabled
+            disallowInterruption
+            bounces={false}
+            overScrollMode="never"
+            decelerationRate="fast"
+            scrollEventThrottle={16}
             showsHorizontalScrollIndicator={false}
+            onScrollBeginDrag={lockTabs}
+            onScroll={handleCarouselScroll}
+            onScrollEndDrag={unlockTabs}
+            onMomentumScrollEnd={(e) => {
+              handleCarouselScroll(e);
+              unlockTabs();
+            }}
           >
             {list.map((uri, i) => (
               <Pressable
                 key={`${uri}-${i}`}
                 onPress={() => handlePressPhoto(uri)}
+                style={{ width, height: slideHeight }}
               >
-                <Image
+                <ExpoImage
                   source={{ uri }}
-                  resizeMode="cover"
-                  style={{ width, aspectRatio: 4 / 3 }}
-                  className="bg-[#e4e6eb] dark:bg-[#3a3b3c]"
+                  contentFit="cover"
+                  cachePolicy="memory-disk"
+                  recyclingKey={`${uri}-${i}`}
+                  transition={0}
+                  style={{ width, height: slideHeight }}
                 />
               </Pressable>
             ))}
-          </ScrollView>
-        ) : null}
-        <View className="absolute right-2 top-2 rounded-full bg-black/60 px-2 py-0.5">
-          <Text className="text-[10px] font-bold text-white">
-            1 / {list.length}
+          </GHScrollView>
+        ) : (
+          <View style={{ width: '100%', aspectRatio: 4 / 3 }} />
+        )}
+        <View
+          pointerEvents="none"
+          className="absolute right-2.5 top-2.5 rounded-full bg-black/65 px-2.5 py-0.5"
+        >
+          <Text className="text-[11px] font-bold text-white">
+            {activeIndex + 1} / {list.length}
           </Text>
         </View>
       </View>
@@ -165,13 +245,15 @@ export function PostMediaGallery({
             key={`${uri}-${i}`}
             onPress={() => handlePressPhoto(uri)}
             style={{ flex: 1 }}
-            className="active:opacity-95"
+            className="active:opacity-95 bg-[#e4e6eb] dark:bg-[#3a3b3c]"
           >
-            <Image
+            <ExpoImage
               source={{ uri }}
-              resizeMode="cover"
+              contentFit="cover"
+              cachePolicy="memory-disk"
+              recyclingKey={`${uri}-${i}`}
+              transition={0}
               style={{ width: '100%', aspectRatio: 1 }}
-              className="bg-[#e4e6eb] dark:bg-[#3a3b3c]"
             />
           </Pressable>
         ))}
@@ -185,13 +267,15 @@ export function PostMediaGallery({
     <View style={{ width: '100%' }} className="w-full gap-0.5 overflow-hidden">
       <Pressable
         onPress={() => handlePressPhoto(list[0])}
-        className="active:opacity-95"
+        className="active:opacity-95 bg-[#e4e6eb] dark:bg-[#3a3b3c]"
       >
-        <Image
+        <ExpoImage
           source={{ uri: list[0] }}
-          resizeMode="cover"
+          contentFit="cover"
+          cachePolicy="memory-disk"
+          recyclingKey={list[0]}
+          transition={0}
           style={{ width: '100%', aspectRatio: 16 / 9 }}
-          className="bg-[#e4e6eb] dark:bg-[#3a3b3c]"
         />
       </Pressable>
       <View className="flex-row gap-0.5">
@@ -200,13 +284,15 @@ export function PostMediaGallery({
             key={`${uri}-${i}`}
             onPress={() => handlePressPhoto(uri)}
             style={{ flex: 1 }}
-            className="relative active:opacity-95"
+            className="relative active:opacity-95 bg-[#e4e6eb] dark:bg-[#3a3b3c]"
           >
-            <Image
+            <ExpoImage
               source={{ uri }}
-              resizeMode="cover"
+              contentFit="cover"
+              cachePolicy="memory-disk"
+              recyclingKey={`${uri}-${i}`}
+              transition={0}
               style={{ width: '100%', aspectRatio: 1 }}
-              className="bg-[#e4e6eb] dark:bg-[#3a3b3c]"
             />
             {i === rest.length - 1 && extra > 0 ? (
               <View className="absolute inset-0 items-center justify-center bg-black/50">
@@ -218,4 +304,4 @@ export function PostMediaGallery({
       </View>
     </View>
   );
-}
+});

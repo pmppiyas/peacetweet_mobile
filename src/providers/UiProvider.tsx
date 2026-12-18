@@ -1,10 +1,11 @@
 import React, {
   createContext,
+  useCallback,
   useContext,
   useEffect,
-  useState,
-  useCallback,
+  useMemo,
   useRef,
+  useState,
 } from 'react';
 import { Animated, Appearance, Easing, Platform } from 'react-native';
 import {
@@ -209,7 +210,7 @@ export function UiProvider({ children }: { children: React.ReactNode }) {
     setToast(null);
   }, []);
 
-  const setIsUploadingPost = (
+  const setIsUploadingPost = useCallback((
     val: boolean,
     type: PostUploadType = 'STANDARD',
     groupId: string | null = null
@@ -226,9 +227,9 @@ export function UiProvider({ children }: { children: React.ReactNode }) {
     } else {
       setUploadingGroupId(null);
     }
-  };
+  }, []);
 
-  const triggerPostSuccess = () => {
+  const triggerPostSuccess = useCallback(() => {
     setIsUploadingPostState(false);
     setIsPostUploadSuccess(true);
     if (uploadSuccessTimerRef.current) {
@@ -239,18 +240,18 @@ export function UiProvider({ children }: { children: React.ReactNode }) {
       setIsPostUploadSuccess(false);
       setUploadingGroupId(null);
     }, 2500);
-  };
+  }, []);
 
-  const openComposer = (options?: OpenComposerOptions) => {
+  const openComposer = useCallback((options?: OpenComposerOptions) => {
     if (isUploadingPost) return;
     setComposerInitialMode(options?.mode || 'TEXT');
     setComposerInitialAction(options?.action || null);
     setComposerEditingPost(options?.editingPost || null);
     setComposerGroupContext(options?.groupContext || null);
     setComposerModalOpenState(true);
-  };
+  }, [isUploadingPost]);
 
-  const setComposerModalOpen = (open: boolean) => {
+  const setComposerModalOpen = useCallback((open: boolean) => {
     if (open && isUploadingPost) return;
     if (!open) {
       setComposerInitialAction(null);
@@ -258,18 +259,18 @@ export function UiProvider({ children }: { children: React.ReactNode }) {
       setComposerGroupContext(null);
     }
     setComposerModalOpenState(open);
-  };
+  }, [isUploadingPost]);
 
   const [activePhotoViewer, setActivePhotoViewer] =
     useState<PhotoViewerState | null>(null);
 
-  const openPhotoViewer = (post: FeedItem, initialImageUrl?: string) => {
+  const openPhotoViewer = useCallback((post: FeedItem, initialImageUrl?: string) => {
     setActivePhotoViewer({ post, initialImageUrl });
-  };
+  }, []);
 
-  const closePhotoViewer = () => {
+  const closePhotoViewer = useCallback(() => {
     setActivePhotoViewer(null);
-  };
+  }, []);
   const [chatSearchQuery, setChatSearchQuery] = useState('');
   const [activeConversationId, setActiveConversationId] = useState<
     string | null
@@ -282,7 +283,12 @@ export function UiProvider({ children }: { children: React.ReactNode }) {
   );
 
   const setOnlineUserIds = useCallback((ids: string[]) => {
-    setOnlineUserIdsState(new Set(ids));
+    setOnlineUserIdsState((prev) => {
+      if (prev.size === ids.length && ids.every((id) => prev.has(id))) {
+        return prev;
+      }
+      return new Set(ids);
+    });
   }, []);
 
   const setUserOnlineStatus = useCallback(
@@ -355,9 +361,9 @@ export function UiProvider({ children }: { children: React.ReactNode }) {
     }, 0);
   }, []);
 
-  const [isNavHidden, setIsNavHiddenState] = useState(false);
   const isNavHiddenRef = useRef(false);
   const isBottomNavHiddenRef = useRef(false);
+  const isNavAnimatingRef = useRef(false);
   const topNavValueRef = useRef(0);
   const bottomNavValueRef = useRef(0);
   const lastScrollYRef = useRef(0);
@@ -408,16 +414,19 @@ export function UiProvider({ children }: { children: React.ReactNode }) {
       bottomNavValueRef.current = targetBottom;
 
       const useNative = Platform.OS !== 'web';
-      topNavTranslateY.stopAnimation();
-      bottomNavTranslateY.stopAnimation();
+      if (isNavAnimatingRef.current) {
+        topNavTranslateY.stopAnimation();
+        bottomNavTranslateY.stopAnimation();
+        isNavAnimatingRef.current = false;
+      }
 
       if (customDuration <= 0) {
         topNavTranslateY.setValue(targetTop);
         bottomNavTranslateY.setValue(targetBottom);
-        setIsNavHiddenState(topHidden);
         return;
       }
 
+      isNavAnimatingRef.current = true;
       Animated.parallel([
         Animated.timing(topNavTranslateY, {
           toValue: targetTop,
@@ -431,10 +440,8 @@ export function UiProvider({ children }: { children: React.ReactNode }) {
           easing: Easing.out(Easing.cubic),
           useNativeDriver: useNative,
         }),
-      ]).start(({ finished }) => {
-        if (finished) {
-          setIsNavHiddenState(topHidden);
-        }
+      ]).start(() => {
+        isNavAnimatingRef.current = false;
       });
     },
     [topNavTranslateY, bottomNavTranslateY, clearSnapTimer]
@@ -487,8 +494,11 @@ export function UiProvider({ children }: { children: React.ReactNode }) {
       }
 
       clearSnapTimer();
-      topNavTranslateY.stopAnimation();
-      bottomNavTranslateY.stopAnimation();
+      if (isNavAnimatingRef.current) {
+        topNavTranslateY.stopAnimation();
+        bottomNavTranslateY.stopAnimation();
+        isNavAnimatingRef.current = false;
+      }
 
       // Move top & bottom bars directly with scroll delta `dy` on the exact same frame (zero timer lag)
       let nextTop = Math.max(-60, Math.min(0, topNavValueRef.current - dy));
@@ -546,65 +556,110 @@ export function UiProvider({ children }: { children: React.ReactNode }) {
     ]
   );
 
+  const contextValue = useMemo(
+    () => ({
+      locale,
+      setLocale,
+      isMenuDrawerOpen,
+      setMenuDrawerOpen,
+      isSearchOpen,
+      setSearchOpen,
+      isTabSwipeLocked: isTabSwipeLockedRef.current,
+      isTabSwipeLockedRef,
+      setTabSwipeLocked,
+      registerTabPager,
+      isComposerModalOpen,
+      setComposerModalOpen,
+      composerInitialMode,
+      composerInitialAction,
+      composerEditingPost,
+      setComposerEditingPost,
+      composerGroupContext,
+      setComposerGroupContext,
+      openComposer,
+      activePhotoViewer,
+      openPhotoViewer,
+      closePhotoViewer,
+      chatSearchQuery,
+      setChatSearchQuery,
+      activeConversationId,
+      setActiveConversationId,
+      isProfileActive,
+      setIsProfileActive,
+      unreadMessagesCount,
+      setUnreadMessagesCount,
+      unreadNotificationsCount,
+      setUnreadNotificationsCount,
+      onlineUserIds,
+      setOnlineUserIds,
+      setUserOnlineStatus,
+      isUserOnline,
+      isUploadingPost,
+      postUploadType,
+      uploadingGroupId,
+      setIsUploadingPost,
+      isPostUploadSuccess,
+      setIsPostUploadSuccess,
+      triggerPostSuccess,
+      theme,
+      toggleTheme,
+      toast,
+      showToast,
+      hideToast,
+      isNavHidden: isNavHiddenRef.current,
+      setNavHidden,
+      handleFeedScroll,
+      resetNavVisibility,
+      topNavTranslateY,
+      bottomNavTranslateY,
+    }),
+    [
+      locale,
+      setLocale,
+      isMenuDrawerOpen,
+      isSearchOpen,
+      setTabSwipeLocked,
+      registerTabPager,
+      isComposerModalOpen,
+      setComposerModalOpen,
+      composerInitialMode,
+      composerInitialAction,
+      composerEditingPost,
+      composerGroupContext,
+      openComposer,
+      activePhotoViewer,
+      openPhotoViewer,
+      closePhotoViewer,
+      chatSearchQuery,
+      activeConversationId,
+      isProfileActive,
+      unreadMessagesCount,
+      unreadNotificationsCount,
+      onlineUserIds,
+      setOnlineUserIds,
+      setUserOnlineStatus,
+      isUserOnline,
+      isUploadingPost,
+      postUploadType,
+      uploadingGroupId,
+      setIsUploadingPost,
+      isPostUploadSuccess,
+      triggerPostSuccess,
+      theme,
+      toggleTheme,
+      toast,
+      showToast,
+      hideToast,
+      setNavHidden,
+      handleFeedScroll,
+      resetNavVisibility,
+      topNavTranslateY,
+      bottomNavTranslateY,
+    ]
+  );
+
   return (
-    <UiContext.Provider
-      value={{
-        locale,
-        setLocale,
-        isMenuDrawerOpen,
-        setMenuDrawerOpen,
-        isSearchOpen,
-        setSearchOpen,
-        isTabSwipeLocked: isTabSwipeLockedRef.current,
-        isTabSwipeLockedRef,
-        setTabSwipeLocked,
-        registerTabPager,
-        isComposerModalOpen,
-        setComposerModalOpen,
-        composerInitialMode,
-        composerInitialAction,
-        composerEditingPost,
-        setComposerEditingPost,
-        composerGroupContext,
-        setComposerGroupContext,
-        openComposer,
-        activePhotoViewer,
-        openPhotoViewer,
-        closePhotoViewer,
-        chatSearchQuery,
-        setChatSearchQuery,
-        activeConversationId,
-        setActiveConversationId,
-        isProfileActive,
-        setIsProfileActive,
-        unreadMessagesCount,
-        setUnreadMessagesCount,
-        unreadNotificationsCount,
-        setUnreadNotificationsCount,
-        onlineUserIds,
-        setOnlineUserIds,
-        setUserOnlineStatus,
-        isUserOnline,
-        isUploadingPost,
-        postUploadType,
-        uploadingGroupId,
-        setIsUploadingPost,
-        isPostUploadSuccess,
-        setIsPostUploadSuccess,
-        triggerPostSuccess,
-        theme,
-        toggleTheme,
-        toast,
-        showToast,
-        hideToast,
-        isNavHidden,
-        setNavHidden,
-        handleFeedScroll,
-        resetNavVisibility,
-        topNavTranslateY,
-        bottomNavTranslateY,
-      }}
-    >
+    <UiContext.Provider value={contextValue}>
       {children}
       <GlobalToast
         toast={toast}

@@ -3,6 +3,7 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -549,22 +550,39 @@ export function FeedProvider({ children }: { children: React.ReactNode }) {
     [updateFeedState]
   );
 
+  const contextValue = useMemo(
+    () => ({
+      items,
+      isLoading,
+      isRefreshing,
+      error,
+      refreshFeed,
+      createPost,
+      updatePost,
+      toggleReaction,
+      toggleSave,
+      updatePostTimeSlot,
+      deletePost,
+      updateCommentCount,
+    }),
+    [
+      items,
+      isLoading,
+      isRefreshing,
+      error,
+      refreshFeed,
+      createPost,
+      updatePost,
+      toggleReaction,
+      toggleSave,
+      updatePostTimeSlot,
+      deletePost,
+      updateCommentCount,
+    ]
+  );
+
   return (
-    <FeedContext.Provider
-      value={{
-        items,
-        isLoading,
-        isRefreshing,
-        error,
-        refreshFeed,
-        createPost,
-        updatePost,
-        toggleReaction,
-        toggleSave,
-        updatePostTimeSlot,
-        deletePost,
-        updateCommentCount,
-      }}>
+    <FeedContext.Provider value={contextValue}>
       {children}
     </FeedContext.Provider>
   );

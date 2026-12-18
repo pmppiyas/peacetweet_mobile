@@ -1,29 +1,37 @@
-import React from 'react';
+import React, { memo, useCallback, useMemo } from 'react';
 import {
-  ScrollView,
   Text,
   View,
   Pressable,
-  RefreshControl,
-  ActivityIndicator,
+  Platform,
+  RefreshControl as RNRefreshControl,
 } from 'react-native';
+import {
+  FlatList as GHFlatList,
+  RefreshControl as GHRefreshControl,
+} from 'react-native-gesture-handler';
 import { router } from 'expo-router';
 import { useUi } from '@/providers/UiProvider';
 import { useAuth } from '@/providers/AuthProvider';
 import { useFeed } from '@/providers/FeedProvider';
+import { FeedItem } from '@/features/feed/types/feed.types';
 import { AppIcon } from '@/components/ui/Icon';
 import { UserAvatar } from '@/components/ui/UserAvatar';
 import { FeedPostCard } from '@/features/feed/components/FeedPostCard';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { BOTTOM_NAV_CLEARANCE } from '@/components/navigation/navMetrics';
 
-export default function HomeScreen() {
+const FeedSeparator = () => (
+  <View className="w-full max-w-[720px] mx-auto h-2 bg-[#f0f2f5] dark:bg-[#18191a]" />
+);
+
+const HomeScreen = memo(function HomeScreen() {
   const {
     locale,
-    setComposerModalOpen,
     openComposer,
     handleFeedScroll,
     isUserOnline,
+    setTabSwipeLocked,
   } = useUi();
   const { user, isAuthenticated } = useAuth();
   const { items, isLoading, isRefreshing, error, refreshFeed } = useFeed();
@@ -38,22 +46,30 @@ export default function HomeScreen() {
         ? `${firstName}, what's on your mind?`
         : "What's on your mind?";
 
-  return (
-    <ScrollView
-      testID="feed-scroll-view"
-      className="flex-1 bg-white dark:bg-[#18191a]"
-      onScroll={handleFeedScroll}
-      scrollEventThrottle={8}
-      contentContainerStyle={{ paddingTop: 60, paddingBottom: BOTTOM_NAV_CLEARANCE }}
-      refreshControl={
-        <RefreshControl
-          refreshing={isRefreshing}
-          onRefresh={refreshFeed}
-          tintColor="#0866FF"
-          progressViewOffset={60}
-        />
-      }
-    >
+  const showSkeleton = isLoading && items.length === 0;
+  const showError = Boolean(error && items.length === 0);
+  const feedData = useMemo(
+    () => (showSkeleton || showError ? [] : items),
+    [showSkeleton, showError, items]
+  );
+
+  const keyExtractor = useCallback((item: FeedItem) => item.id, []);
+
+  const renderPostItem = useCallback(
+    ({ item }: { item: FeedItem }) => (
+      <View
+        nativeID={`feed-post-${item.id}`}
+        collapsable={false}
+        className="w-full max-w-[720px] mx-auto bg-white dark:bg-[#242526]"
+      >
+        <FeedPostCard post={item} />
+      </View>
+    ),
+    []
+  );
+
+  const headerComponent = useMemo(
+    () => (
       <View className="w-full max-w-[720px] mx-auto">
         {/* 1. Post Composer Card (Clean, borderless, relaxed) */}
         <View className="w-full bg-white dark:bg-[#242526] px-3 pt-3 pb-2.5">
@@ -165,8 +181,7 @@ export default function HomeScreen() {
         {/* Soft Section Separator (Clean gap between Composer and Feed, zero harsh lines!) */}
         <View className="h-2 w-full bg-[#f0f2f5] dark:bg-[#18191a]" />
 
-        {/* 2. Feed List Card */}
-        {isLoading && items.length === 0 ? (
+        {showSkeleton ? (
           <View className="w-full">
             {Array.from({ length: 3 }).map((_, i) => (
               <View
@@ -195,7 +210,7 @@ export default function HomeScreen() {
               </View>
             ))}
           </View>
-        ) : error && items.length === 0 ? (
+        ) : showError ? (
           <View className="mx-2 mt-3 rounded-2xl bg-white dark:bg-[#242526] p-6 items-center gap-3 border border-[#d9dde4] dark:border-[#393a3b]">
             <Text className="text-xs text-rose-600 dark:text-rose-400 text-center">
               {error}
@@ -209,21 +224,58 @@ export default function HomeScreen() {
               </Text>
             </Pressable>
           </View>
-        ) : (
-          <View className="w-full bg-white dark:bg-[#242526] overflow-hidden">
-            {items.map((post, index) => (
-              <React.Fragment key={post.id}>
-                {index > 0 && (
-                  <View className="h-2 w-full bg-[#f0f2f5] dark:bg-[#18191a]" />
-                )}
-                <View nativeID={`feed-post-${post.id}`} collapsable={false}>
-                  <FeedPostCard post={post} />
-                </View>
-              </React.Fragment>
-            ))}
-          </View>
-        )}
+        ) : null}
       </View>
-    </ScrollView>
+    ),
+    [
+      isAuthenticated,
+      locale,
+      user,
+      isUserOnline,
+      composerPrompt,
+      openComposer,
+      showSkeleton,
+      showError,
+      error,
+      refreshFeed,
+    ]
   );
-}
+
+  const RefreshControlComp =
+    Platform.OS === 'web' ? RNRefreshControl : GHRefreshControl;
+
+  return (
+    <GHFlatList
+      testID="feed-scroll-view"
+      data={feedData}
+      keyExtractor={keyExtractor}
+      renderItem={renderPostItem}
+      ListHeaderComponent={headerComponent}
+      ItemSeparatorComponent={FeedSeparator}
+      className="flex-1 bg-white dark:bg-[#18191a]"
+      onScroll={handleFeedScroll}
+      onScrollBeginDrag={() => setTabSwipeLocked(false)}
+      scrollEventThrottle={16}
+      showsVerticalScrollIndicator={false}
+      initialNumToRender={4}
+      maxToRenderPerBatch={3}
+      windowSize={5}
+      updateCellsBatchingPeriod={50}
+      removeClippedSubviews={Platform.OS === 'android'}
+      contentContainerStyle={{
+        paddingTop: 60,
+        paddingBottom: BOTTOM_NAV_CLEARANCE,
+      }}
+      refreshControl={
+        <RefreshControlComp
+          refreshing={isRefreshing}
+          onRefresh={refreshFeed}
+          tintColor="#0866FF"
+          progressViewOffset={60}
+        />
+      }
+    />
+  );
+});
+
+export default HomeScreen;

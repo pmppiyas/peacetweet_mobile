@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { memo, useState } from 'react';
 import { View, Text, Pressable, Platform, useWindowDimensions } from 'react-native';
 import { useUi } from '@/providers/UiProvider';
 
@@ -67,7 +67,7 @@ export interface ExpandablePostCaptionProps {
   hasMedia?: boolean;
 }
 
-export function ExpandablePostCaption({
+export const ExpandablePostCaption = memo(function ExpandablePostCaption({
   content,
   className = '',
   hasMedia = false,
@@ -179,4 +179,4 @@ export function ExpandablePostCaption({
       </Text>
     </Pressable>
   );
-}
+});

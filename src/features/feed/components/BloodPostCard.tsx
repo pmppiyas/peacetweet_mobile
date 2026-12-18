@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { memo, useState, useEffect } from 'react';
 import { View, Text, Image, Pressable, Linking, ActivityIndicator } from 'react-native';
 import { router } from 'expo-router';
 import { FeedItem } from '@/features/feed/types/feed.types';
@@ -25,7 +25,7 @@ export interface BloodPostCardProps {
   onOpenPhoto?: (url: string) => void;
 }
 
-export function BloodPostCard({ post, onOpenPhoto }: BloodPostCardProps) {
+export const BloodPostCard = memo(function BloodPostCard({ post, onOpenPhoto }: BloodPostCardProps) {
   const { locale, theme, showToast } = useUi();
   const { user, isAuthenticated } = useAuth();
   const blood = post.bloodRequest;
@@ -553,4 +553,4 @@ export function BloodPostCard({ post, onOpenPhoto }: BloodPostCardProps) {
       />
     </View>
   );
-}
+});

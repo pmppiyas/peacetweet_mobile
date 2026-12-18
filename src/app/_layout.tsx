@@ -24,6 +24,10 @@ import {
   SafeAreaProvider,
   useSafeAreaInsets,
 } from 'react-native-safe-area-context';
+import {
+  GestureHandlerRootView,
+  ScrollView as GHScrollView,
+} from 'react-native-gesture-handler';
 
 WebBrowser.maybeCompleteAuthSession();
 import { UiProvider, useUi } from '@/providers/UiProvider';
@@ -254,7 +258,7 @@ function AppShell() {
     const raf = requestAnimationFrame(() => {
       timer = setTimeout(() => {
         setTabsWarmed(true);
-      }, 150);
+      }, 500);
     });
     return () => {
       cancelAnimationFrame(raf);
@@ -273,7 +277,7 @@ function AppShell() {
   const currentScrolledIndexRef = useRef<number>(currentTabIndex);
   const dragStartIndexRef = useRef<number>(currentTabIndex);
 
-  const pagerRef = useRef<React.ElementRef<typeof ScrollView>>(null);
+  const pagerRef = useRef<React.ElementRef<typeof GHScrollView>>(null);
   const isManualScrollingRef = useRef(false);
   const hasInitialScrolledRef = useRef(false);
   const prevIsTabRouteRef = useRef(isTabRoute);
@@ -571,7 +575,7 @@ function AppShell() {
                 zIndex: isTabRoute ? 2 : 0,
               },
             ]}>
-            <ScrollView
+            <GHScrollView
               ref={(node) => {
                 (pagerRef as any).current = node;
                 registerTabPager(node);
@@ -627,7 +631,7 @@ function AppShell() {
                   <NotificationsScreen />
                 ) : null}
               </View>
-            </ScrollView>
+            </GHScrollView>
           </View>
 
           {/* Slot for Non-Tab Routes (e.g. /post/[id], /login, /blood, /settings) */}
@@ -744,14 +748,16 @@ export default function RootLayout() {
   }, []);
 
   return (
-    <SafeAreaProvider>
-      <UiProvider>
-        <AuthProvider>
-          <FeedProvider>
-            <AppShell />
-          </FeedProvider>
-        </AuthProvider>
-      </UiProvider>
-    </SafeAreaProvider>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <SafeAreaProvider>
+        <UiProvider>
+          <AuthProvider>
+            <FeedProvider>
+              <AppShell />
+            </FeedProvider>
+          </AuthProvider>
+        </UiProvider>
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
   );
 }

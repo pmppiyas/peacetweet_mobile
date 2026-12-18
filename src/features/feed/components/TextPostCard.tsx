@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { memo } from 'react';
 import { View } from 'react-native';
 import { FeedItem } from '@/features/feed/types/feed.types';
 import { PostMediaGallery } from './PostMediaGallery';
@@ -11,7 +11,7 @@ export interface TextPostCardProps {
   onOpenPhoto?: (url: string) => void;
 }
 
-export function TextPostCard({ post, onOpenPhoto }: TextPostCardProps) {
+export const TextPostCard = memo(function TextPostCard({ post, onOpenPhoto }: TextPostCardProps) {
   const hasMedia = Boolean(post.mediaUrls && post.mediaUrls.length > 0);
   const background = !hasMedia ? getPostBackgroundById(post.mediaLayout) : null;
 
@@ -37,4 +37,4 @@ export function TextPostCard({ post, onOpenPhoto }: TextPostCardProps) {
       />
     </View>
   );
-}
+});

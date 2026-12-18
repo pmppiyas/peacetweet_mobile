@@ -1,14 +1,17 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   Animated,
-  ScrollView,
   View,
   Text,
   Pressable,
   ActivityIndicator,
-  RefreshControl,
+  RefreshControl as RNRefreshControl,
   Platform,
 } from 'react-native';
+import {
+  FlatList as GHFlatList,
+  RefreshControl as GHRefreshControl,
+} from 'react-native-gesture-handler';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useUi } from '@/providers/UiProvider';
 import { useAuth } from '@/providers/AuthProvider';
@@ -515,121 +518,133 @@ export default function SavedScreen() {
         </View>
       </Animated.View>
 
-      <ScrollView
+      <GHFlatList
         className="flex-1"
+        data={isAuthenticated && !isLoading ? displayedItems : []}
+        keyExtractor={(item: SavedFeedItem) => item.savedId || item.id}
+        renderItem={({ item }: { item: SavedFeedItem }) => (
+          <View className="w-full max-w-[768px] mx-auto bg-white dark:bg-[#242526] border-x-0">
+            <SavedContentCard
+              item={item}
+              onUpdateSlot={handleUpdateSlot}
+              onRemove={handleRemove}
+              fallbackSlot={selectedSlot}
+            />
+          </View>
+        )}
+        ItemSeparatorComponent={() => (
+          <View className="w-full max-w-[768px] mx-auto h-2 bg-[#e6e9ef] dark:bg-[#18191a] border-y border-[#e4e6eb] dark:border-[#393a3b]" />
+        )}
+        ListHeaderComponent={
+          <View className="w-full max-w-[768px] mx-auto mt-2.5 gap-2.5">
+            {!isAuthenticated ? (
+              <AuthPromptCard
+                icon="bookmark"
+                iconBgColor="bg-amber-50 dark:bg-amber-950/60"
+                iconColor="#d97706"
+                titleBn="সংরক্ষিত দোয়া ও পোস্ট দেখতে লগইন করুন"
+                titleEn="Sign in to view Saved Duas & Posts"
+                descriptionBn="আপনার পছন্দের দোয়া ও পোস্টগুলো সকাল-সন্ধ্যার রুটিন অনুযায়ী সেভ করে রাখতে লগইন করুন।"
+                descriptionEn="Log in to save your favorite Duas and posts organized by daily prayer routines."
+                className="mt-0.5 mx-3"
+              />
+            ) : (
+              <>
+                {shouldFallbackToAll && (
+                  <View className="w-full bg-amber-50/90 dark:bg-amber-950/40 border-y border-amber-200/80 dark:border-amber-900/60 p-3 flex-row items-center gap-2.5">
+                    <Text className="text-base">✨</Text>
+                    <Text className="flex-1 text-xs font-medium text-amber-900 dark:text-amber-200 leading-snug">
+                      {locale === 'bn'
+                        ? `${TIME_SLOTS.find((s) => s.id === selectedSlot)?.labelBn || 'এই'} রুটিন সময়ে কোনো সংরক্ষিত পোস্ট নেই — আপনার সকল সংরক্ষিত তালিকা দেখানো হচ্ছে।`
+                        : `No saved items found for ${TIME_SLOTS.find((s) => s.id === selectedSlot)?.labelEn || 'this'} routine slot — showing all saved items.`}
+                    </Text>
+                  </View>
+                )}
+
+                {isLoading ? (
+                  <View className="space-y-3">
+                    {Array.from({ length: 4 }).map((_, i) => (
+                      <View
+                        key={i}
+                        className="rounded-2xl border border-[#e4e6eb] dark:border-[#393a3b] bg-white dark:bg-[#242526] p-3.5 space-y-3">
+                        <View className="flex-row items-center justify-between">
+                          <View className="flex-row items-center gap-2 flex-1">
+                            <Skeleton className="h-9 w-9 rounded-full" />
+                            <View className="gap-1.5 flex-1">
+                              <Skeleton className="h-3.5 w-32 rounded-md" />
+                              <Skeleton className="h-3 w-20 rounded-md" />
+                            </View>
+                          </View>
+                          <Skeleton className="h-6 w-16 rounded-full" />
+                        </View>
+                        <View className="space-y-1.5 py-1">
+                          <Skeleton className="h-4 w-4/5 rounded-md" />
+                          <Skeleton className="h-3.5 w-full rounded-md" />
+                          <Skeleton className="h-3.5 w-2/3 rounded-md" />
+                        </View>
+                        <View className="pt-2 border-t border-[#e6e9ef] dark:border-[#393a3b] flex-row items-center justify-between">
+                          <Skeleton className="h-7 w-20 rounded-xl" />
+                          <Skeleton className="h-7 w-24 rounded-xl" />
+                        </View>
+                      </View>
+                    ))}
+                  </View>
+                ) : displayedItems.length === 0 ? (
+                  <EmptyState
+                    iconAndroid="bookmark"
+                    iconIos="bookmark"
+                    title={
+                      selectedSlot !== 'all'
+                        ? locale === 'bn'
+                          ? `${TIME_SLOTS.find((s) => s.id === selectedSlot)?.labelBn || ''}র কোনো সংরক্ষিত আইটেম নেই`
+                          : `No saved items for ${selectedSlot}`
+                        : locale === 'bn'
+                          ? 'এখনো কোনো আইটেম সংরক্ষণ করা হয়নি'
+                          : 'No saved items yet'
+                    }
+                    description={
+                      selectedSlot !== 'all'
+                        ? locale === 'bn'
+                          ? 'দোয়া বা পোস্ট সেভ করার সময় এই রুটিনটি নির্বাচন করলে তা এখানে সহজে পড়তে পারবেন।'
+                          : 'Save Duas or Posts with this routine slot to organize and read them here.'
+                        : locale === 'bn'
+                          ? 'ফিড বা দোয়ার পাতা থেকে আপনার পছন্দের দোয়া ও পোস্টগুলো সেভ করে রাখুন।'
+                          : 'Save your favorite duas and posts from the feed or dua library to review later.'
+                    }
+                  />
+                ) : null}
+              </>
+            )}
+          </View>
+        }
+        initialNumToRender={5}
+        maxToRenderPerBatch={4}
+        windowSize={5}
+        removeClippedSubviews={Platform.OS === 'android'}
         scrollEventThrottle={16}
+        showsVerticalScrollIndicator={false}
         contentContainerStyle={{
           paddingTop: 60 + routineBarHeight,
           paddingBottom: BOTTOM_NAV_CLEARANCE,
         }}
         refreshControl={
-          <RefreshControl
-            refreshing={isRefreshing}
-            onRefresh={handleRefresh}
-            tintColor="#0866FF"
-            progressViewOffset={60 + routineBarHeight}
-          />
-        }>
-
-        {/* 2. Content Area */}
-        <View className="w-full max-w-[768px] mx-auto">
-          {!isAuthenticated ? (
-            <AuthPromptCard
-              icon="bookmark"
-              iconBgColor="bg-amber-50 dark:bg-amber-950/60"
-              iconColor="#d97706"
-              titleBn="সংরক্ষিত দোয়া ও পোস্ট দেখতে লগইন করুন"
-              titleEn="Sign in to view Saved Duas & Posts"
-              descriptionBn="আপনার পছন্দের দোয়া ও পোস্টগুলো সকাল-সন্ধ্যার রুটিন অনুযায়ী সেভ করে রাখতে লগইন করুন।"
-              descriptionEn="Log in to save your favorite Duas and posts organized by daily prayer routines."
-              className="mt-3 mx-3"
+          Platform.OS === 'web' ? (
+            <RNRefreshControl
+              refreshing={isRefreshing}
+              onRefresh={handleRefresh}
+              tintColor="#0866FF"
+              progressViewOffset={60 + routineBarHeight}
             />
           ) : (
-            <View className="mt-2.5 gap-2.5">
-              {/* Fallback Banner when routine time has no items */}
-              {shouldFallbackToAll && (
-                <View className="w-full bg-amber-50/90 dark:bg-amber-950/40 border-y border-amber-200/80 dark:border-amber-900/60 p-3 flex-row items-center gap-2.5">
-                  <Text className="text-base">✨</Text>
-                  <Text className="flex-1 text-xs font-medium text-amber-900 dark:text-amber-200 leading-snug">
-                    {locale === 'bn'
-                      ? `${TIME_SLOTS.find((s) => s.id === selectedSlot)?.labelBn || 'এই'} রুটিন সময়ে কোনো সংরক্ষিত পোস্ট নেই — আপনার সকল সংরক্ষিত তালিকা দেখানো হচ্ছে।`
-                      : `No saved items found for ${TIME_SLOTS.find((s) => s.id === selectedSlot)?.labelEn || 'this'} routine slot — showing all saved items.`}
-                  </Text>
-                </View>
-              )}
-
-              {isLoading ? (
-                <View className="space-y-3">
-                  {Array.from({ length: 4 }).map((_, i) => (
-                    <View
-                      key={i}
-                      className="rounded-2xl border border-[#e4e6eb] dark:border-[#393a3b] bg-white dark:bg-[#242526] p-3.5 space-y-3">
-                      <View className="flex-row items-center justify-between">
-                        <View className="flex-row items-center gap-2 flex-1">
-                          <Skeleton className="h-9 w-9 rounded-full" />
-                          <View className="gap-1.5 flex-1">
-                            <Skeleton className="h-3.5 w-32 rounded-md" />
-                            <Skeleton className="h-3 w-20 rounded-md" />
-                          </View>
-                        </View>
-                        <Skeleton className="h-6 w-16 rounded-full" />
-                      </View>
-                      <View className="space-y-1.5 py-1">
-                        <Skeleton className="h-4 w-4/5 rounded-md" />
-                        <Skeleton className="h-3.5 w-full rounded-md" />
-                        <Skeleton className="h-3.5 w-2/3 rounded-md" />
-                      </View>
-                      <View className="pt-2 border-t border-[#e6e9ef] dark:border-[#393a3b] flex-row items-center justify-between">
-                        <Skeleton className="h-7 w-20 rounded-xl" />
-                        <Skeleton className="h-7 w-24 rounded-xl" />
-                      </View>
-                    </View>
-                  ))}
-                </View>
-              ) : displayedItems.length === 0 ? (
-                <EmptyState
-                  iconAndroid="bookmark"
-                  iconIos="bookmark"
-                  title={
-                    selectedSlot !== 'all'
-                      ? locale === 'bn'
-                        ? `${TIME_SLOTS.find((s) => s.id === selectedSlot)?.labelBn || ''}র কোনো সংরক্ষিত আইটেম নেই`
-                        : `No saved items for ${selectedSlot}`
-                      : locale === 'bn'
-                        ? 'এখনো কোনো আইটেম সংরক্ষণ করা হয়নি'
-                        : 'No saved items yet'
-                  }
-                  description={
-                    selectedSlot !== 'all'
-                      ? locale === 'bn'
-                        ? 'দোয়া বা পোস্ট সেভ করার সময় এই রুটিনটি নির্বাচন করলে তা এখানে সহজে পড়তে পারবেন।'
-                        : 'Save Duas or Posts with this routine slot to organize and read them here.'
-                      : locale === 'bn'
-                        ? 'ফিড বা দোয়ার পাতা থেকে আপনার পছন্দের দোয়া ও পোস্টগুলো সেভ করে রাখুন।'
-                        : 'Save your favorite duas and posts from the feed or dua library to review later.'
-                  }
-                />
-              ) : (
-                <View className="w-full bg-white dark:bg-[#242526] border-y border-[#e4e6eb] dark:border-[#393a3b] overflow-hidden">
-                  {displayedItems.map((item, index) => (
-                    <React.Fragment key={item.savedId || item.id}>
-                      {index > 0 && (
-                        <View className="h-2 w-full bg-[#e6e9ef] dark:bg-[#18191a] border-y border-[#e4e6eb] dark:border-[#393a3b]" />
-                      )}
-                      <SavedContentCard
-                        item={item}
-                        onUpdateSlot={handleUpdateSlot}
-                        onRemove={handleRemove}
-                        fallbackSlot={selectedSlot}
-                      />
-                    </React.Fragment>
-                  ))}
-                </View>
-              )}
-            </View>
-          )}
-        </View>
-      </ScrollView>
+            <GHRefreshControl
+              refreshing={isRefreshing}
+              onRefresh={handleRefresh}
+              tintColor="#0866FF"
+              progressViewOffset={60 + routineBarHeight}
+            />
+          )
+        }
+      />
 
       {/* Floating Tasbih Button matching SavedLayout.tsx */}
       <Animated.View

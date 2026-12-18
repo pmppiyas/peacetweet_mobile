@@ -1,5 +1,6 @@
-import React, { useState, useEffect } from 'react';
-import { View, Text, Image } from 'react-native';
+import React, { memo, useState, useEffect } from 'react';
+import { View, Text } from 'react-native';
+import { Image as ExpoImage } from 'expo-image';
 import { normalizeMediaUrl } from '@/features/uploads/api/uploads.api';
 
 export type AvatarSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl';
@@ -46,7 +47,7 @@ const SIZE_CLASSES: Record<
   },
 };
 
-export function UserAvatar({
+export const UserAvatar = memo(function UserAvatar({
   name,
   avatarUrl,
   size = 'md',
@@ -85,11 +86,14 @@ export function UserAvatar({
       className={`relative shrink-0 select-none ${sizePx ? '' : sizeConfig.container} ${className}`}
       pointerEvents="none">
       {showImage ? (
-        <Image
+        <ExpoImage
           source={{ uri: resolvedAvatarUrl }}
           onError={() => setImageFailed(true)}
-          className="h-full w-full rounded-full bg-primary-100 dark:bg-primary-950/60 select-none"
-          resizeMode="cover"
+          style={{ width: '100%', height: '100%', borderRadius: 999 }}
+          contentFit="cover"
+          cachePolicy="memory-disk"
+          recyclingKey={resolvedAvatarUrl || undefined}
+          transition={0}
         />
       ) : (
         <View className="h-full w-full rounded-full bg-primary-100 dark:bg-primary-950/70 border border-primary-200/70 dark:border-primary-800/60 items-center justify-center select-none">
@@ -108,4 +112,4 @@ export function UserAvatar({
       ) : null}
     </View>
   );
-}
+});

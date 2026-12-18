@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { memo, useState } from 'react';
 import { View, Text, Pressable } from 'react-native';
 import { FeedItem } from '@/features/feed/types/feed.types';
 import { useUi } from '@/providers/UiProvider';
@@ -12,7 +12,7 @@ export interface DuaPostCardProps {
   onOpenPhoto?: (url: string) => void;
 }
 
-export function DuaPostCard({
+export const DuaPostCard = memo(function DuaPostCard({
   post,
   defaultShowArabic = false,
   onOpenPhoto,
@@ -118,4 +118,4 @@ export function DuaPostCard({
       />
     </View>
   );
-}
+});
